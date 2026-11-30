@@ -397,4 +397,64 @@ class FbrAndSandboxRedesignTest extends TestCase
             'invoice_number' => '1234125DI1795515999001',
         ]);
     }
+
+    public function test_malformed_trailing_comma_fbr_200_error_and_missing_invoice_number_are_strictly_rejected(): void
+    {
+        config(['services.fbr.use_simulator' => false]);
+        $this->seed(\Database\Seeders\SandboxScenarioSeeder::class);
+
+        $user = User::factory()->create();
+        $business = $this->createBusiness();
+        $user->businesses()->attach($business->id, ['role' => 'owner']);
+
+        $this->actingAs($user);
+        app(TenantServiceInterface::class)->setActiveBusiness($business);
+
+        // Exact malformed trailing-comma JSON returned by live FBR PRAL gateway for SN011
+        $malformedTrailingCommaBody = "{\n\t\"dated\": \"2026-11-30 15:11:31\",\n\t\"validationResponse\": {\"statusCode\":\"01\",\"status\":\"Invalid\",\"errorCode\":\"0012\",\"error\":\"Provided buyer registration type is not valid.\",\"invoiceStatuses\":null},\n\t\"sourceInvoiceNo\":\"\",\n}";
+
+        Http::fake([
+            'https://gw.fbr.gov.pk/di_data/v1/di/postinvoicedata_sb' => Http::sequence()
+                ->push($malformedTrailingCommaBody, 200, ['Content-Type' => 'application/json'])
+                ->push([
+                    'invoiceNumber' => '',
+                    'dated' => '2026-11-30 15:12:00',
+                    'validationResponse' => [
+                        'statusCode' => '00',
+                        'status' => 'Valid',
+                        'error' => '',
+                    ],
+                ], 200),
+        ]);
+
+        // 1. Malformed trailing-comma HTTP 200 with statusCode 01 must be REJECTED and parsed cleanly
+        $res1 = $this->postJson(route('tenant.sandbox-scenarios.run', 'SN011'), [
+            'payload' => json_encode(['scenarioId' => 'SN011']),
+        ]);
+
+        $res1->assertStatus(200);
+        $res1->assertJson([
+            'success' => false,
+            'http_status' => 200,
+            'invoice_number' => null,
+        ]);
+        $this->assertStringContainsString('0012', implode(' ', $res1->json('errors') ?? []));
+        $this->assertDatabaseHas('business_sandbox_progress', [
+            'business_id' => $business->id,
+            'status' => 'failed',
+        ]);
+
+        // 2. HTTP 200 without official FBR invoiceNumber must ALSO be locked/rejected (no fake FBR-SB-... fallback)
+        $res2 = $this->postJson(route('tenant.sandbox-scenarios.run', 'SN011'), [
+            'payload' => json_encode(['scenarioId' => 'SN011']),
+        ]);
+
+        $res2->assertStatus(200);
+        $res2->assertJson([
+            'success' => false,
+            'http_status' => 200,
+            'invoice_number' => null,
+        ]);
+        $this->assertStringContainsString('without an official FBR Invoice Number', implode(' ', $res2->json('errors') ?? []));
+    }
 }

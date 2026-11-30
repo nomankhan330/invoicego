@@ -55,13 +55,53 @@ class FbrIntegrationService implements FbrIntegrationServiceInterface
     }
 
     /**
-     * Parse any FBR PRAL DI API v1.12 / WSO2 Gateway response and extract ALL error details.
+     * Attempt to decode FBR PRAL JSON even when FBR's gateway emits trailing commas or control characters.
      */
-    public function parseFbrResponse(int $httpStatus, ?array $json, string $rawBody = ''): array
+    protected function decodeFbrJson(?array $json, string $rawBody): array
+    {
+        if (is_array($json) && !empty($json)) {
+            return $json;
+        }
+
+        $trimmed = trim($rawBody);
+        if ($trimmed === '') {
+            return [];
+        }
+
+        // Remove UTF-8 BOM if present
+        $trimmed = preg_replace('/^\xEF\xBB\xBF/', '', $trimmed) ?? $trimmed;
+
+        $decoded = json_decode($trimmed, true);
+        if (is_array($decoded)) {
+            return $decoded;
+        }
+
+        // FBR PRAL gateway frequently emits trailing commas like: "sourceInvoiceNo":"",\n}
+        $sanitized = preg_replace('/,\s*([}\]])/', '$1', $trimmed) ?? $trimmed;
+        $decoded = json_decode($sanitized, true);
+        if (is_array($decoded)) {
+            return $decoded;
+        }
+
+        // Fallback: strip raw control characters (tabs/CR/LF inside JSON) and retry
+        $sanitizedNoCtrl = preg_replace('/[\x00-\x1F\x7F]+/', ' ', $sanitized) ?? $sanitized;
+        $decoded = json_decode($sanitizedNoCtrl, true);
+
+        return is_array($decoded) ? $decoded : [];
+    }
+
+    /**
+     * Parse any FBR PRAL DI API v1.12 / WSO2 Gateway response and extract ALL error details.
+     *
+     * When $requireInvoiceNumber is true (live POST invoice/scenario submissions),
+     * HTTP 200 without a real FBR-issued invoiceNumber is strictly rejected so unposted
+     * responses are NEVER marked Accepted / Passed.
+     */
+    public function parseFbrResponse(int $httpStatus, ?array $json, string $rawBody = '', bool $requireInvoiceNumber = false): array
     {
         $errors = [];
         $httpOk = $httpStatus >= 200 && $httpStatus < 300;
-        $data = is_array($json) ? $json : [];
+        $data = $this->decodeFbrJson($json, $rawBody);
 
         // 1. WSO2 API Gateway fault (e.g. 401 Invalid Credentials / 900901 / 900908)
         if (isset($data['fault']) && is_array($data['fault'])) {
@@ -82,7 +122,11 @@ class FbrIntegrationService implements FbrIntegrationServiceInterface
 
         $statusCode = $valResp['statusCode'] ?? null;
         $statusText = $valResp['status'] ?? ($data['Status'] ?? ($data['status'] ?? null));
-        $invoiceNumber = $data['invoiceNumber'] ?? ($data['FBRInvoiceNumber'] ?? null);
+        $rawInvNo = $data['invoiceNumber'] ?? ($data['FBRInvoiceNumber'] ?? null);
+        $invoiceNumber = is_scalar($rawInvNo) ? trim((string) $rawInvNo) : '';
+        if ($invoiceNumber === '' || $invoiceNumber === '0' || strtolower($invoiceNumber) === 'null') {
+            $invoiceNumber = null;
+        }
         $dated = $data['dated'] ?? ($data['Dated'] ?? null);
 
         if ($valResp !== null) {
@@ -105,8 +149,11 @@ class FbrIntegrationService implements FbrIntegrationServiceInterface
                     $iErrCode = trim((string) ($itemStatus['errorCode'] ?? ''));
                     $iErrMsg = trim((string) ($itemStatus['error'] ?? ''));
 
-                    if ($invoiceNumber === null && !empty($itemStatus['invoiceNo'])) {
-                        $invoiceNumber = $itemStatus['invoiceNo'];
+                    $itemInvNo = isset($itemStatus['invoiceNo']) && is_scalar($itemStatus['invoiceNo'])
+                        ? trim((string) $itemStatus['invoiceNo'])
+                        : '';
+                    if ($invoiceNumber === null && $itemInvNo !== '' && $itemInvNo !== '0' && strtolower($itemInvNo) !== 'null') {
+                        $invoiceNumber = $itemInvNo;
                     }
 
                     $itemFailed = ($iCode !== '' && $iCode !== '00')
@@ -164,23 +211,37 @@ class FbrIntegrationService implements FbrIntegrationServiceInterface
 
         $errors = array_values(array_unique(array_filter($errors)));
 
-        // Determine validity
+        // 5. Strict Fail-Closed Validity Determination
         $isValid = false;
         if ($httpOk && empty($errors) && !isset($data['fault'])) {
             if ($valResp !== null) {
-                $isValid = ($statusCode === '00' || strtolower((string) $statusText) === 'valid');
+                $isValid = ($statusCode === '00' && strtolower((string) $statusText) !== 'invalid')
+                    || (empty($statusCode) && strtolower((string) $statusText) === 'valid');
                 if (!$isValid && empty($errors)) {
-                    $errors[] = "FBR returned validation status: " . ($statusText ?: ($statusCode ?: 'Invalid'));
+                    $errors[] = 'FBR returned validation status: ' . ($statusText ?: ($statusCode ?: 'Invalid'));
                 }
             } elseif (isset($data['Status'])) {
                 $isValid = in_array(strtolower((string) $data['Status']), ['valid', 'success', 'ok'], true);
                 if (!$isValid && empty($errors)) {
                     $errors[] = $data['Message'] ?? ('FBR status: ' . $data['Status']);
                 }
-            } else {
+            } elseif (!$requireInvoiceNumber && !empty($data) && array_is_list($data)) {
+                // FBR Reference List APIs (e.g. /pdi/v1/provinces) return a JSON list array
                 $isValid = true;
+            } else {
+                // Malformed/unrecognized HTTP 200 body must NEVER be treated as valid
+                $isValid = false;
+                $errors[] = "FBR returned an unrecognized or malformed response (HTTP {$httpStatus}). Submission was NOT accepted by FBR.";
             }
         }
+
+        // 6. Strict Invoice Number Lock for live POST submissions
+        if ($isValid && $requireInvoiceNumber && $invoiceNumber === null) {
+            $isValid = false;
+            $errors[] = "FBR returned HTTP {$httpStatus} without an official FBR Invoice Number. Invoice was NOT posted to FBR.";
+        }
+
+        $errors = array_values(array_unique(array_filter($errors)));
 
         return [
             'valid' => $isValid,
@@ -487,10 +548,10 @@ class FbrIntegrationService implements FbrIntegrationServiceInterface
             $rawBody = $response->body();
             $json = $response->json();
 
-            $parsed = $this->parseFbrResponse($statusCode, is_array($json) ? $json : null, $rawBody);
+            $parsed = $this->parseFbrResponse($statusCode, is_array($json) ? $json : null, $rawBody, true);
 
-            if ($parsed['valid']) {
-                $fbrInvoiceNumber = $parsed['invoice_number'] ?? ('FBR-' . strtoupper(Str::random(12)));
+            if ($parsed['valid'] && !empty($parsed['invoice_number'])) {
+                $fbrInvoiceNumber = $parsed['invoice_number'];
                 $qrCode = $parsed['raw']['QRCode'] ?? $this->generateQrData($invoice, $fbrInvoiceNumber);
 
                 $invoice->update([
@@ -712,10 +773,10 @@ class FbrIntegrationService implements FbrIntegrationServiceInterface
             $rawBody = $response->body();
             $json = $response->json();
 
-            $parsed = $this->parseFbrResponse($statusCode, is_array($json) ? $json : null, $rawBody);
+            $parsed = $this->parseFbrResponse($statusCode, is_array($json) ? $json : null, $rawBody, true);
 
-            if ($parsed['valid']) {
-                $invoiceNo = $parsed['invoice_number'] ?? ('FBR-SB-' . strtoupper(Str::random(8)));
+            if ($parsed['valid'] && !empty($parsed['invoice_number'])) {
+                $invoiceNo = $parsed['invoice_number'];
 
                 $business->sandboxScenarios()->syncWithoutDetaching([
                     $scenario->id => [
