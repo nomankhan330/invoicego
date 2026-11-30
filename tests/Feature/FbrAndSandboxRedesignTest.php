@@ -251,7 +251,7 @@ class FbrAndSandboxRedesignTest extends TestCase
 
         $sn022 = SandboxScenario::where('scenario_code', 'SN022')->firstOrFail();
         $this->assertEquals('3104.2000', $sn022->sample_payload['items'][0]['hsCode']);
-        $this->assertEquals('18% + Rs.60/kg', $sn022->sample_payload['items'][0]['rate']);
+        $this->assertEquals('18% along with rupees 60 per kilogram', $sn022->sample_payload['items'][0]['rate']);
         $this->assertEquals('KG', $sn022->sample_payload['items'][0]['uoM']);
         $this->assertEquals(78, $sn022->sample_payload['items'][0]['salesTaxApplicable']);
         $this->assertEquals('Potassium Chlorate', $sn022->sample_payload['items'][0]['saleType']);
@@ -260,7 +260,7 @@ class FbrAndSandboxRedesignTest extends TestCase
         $this->assertEquals('Sale of Goods at Reduced Rate to End Consumers by Retailers', $sn028->title);
         $this->assertEquals(99.01, $sn028->sample_payload['items'][0]['valueSalesExcludingST']);
         $this->assertEquals(0.99, $sn028->sample_payload['items'][0]['salesTaxApplicable']);
-        $this->assertEquals('70', $sn028->sample_payload['items'][0]['sroItemSerialNo']);
+        $this->assertEquals('82', $sn028->sample_payload['items'][0]['sroItemSerialNo']);
     }
 
     public function test_sandbox_scenario_run_endpoint_returns_json_for_fetch_requests(): void

@@ -154,7 +154,7 @@ class SandboxScenarioSeeder extends Seeder
             [
                 'scenario_code' => 'SN004',
                 'title' => 'Sale of Steel Scrap by Ship Breakers',
-                'description' => 'Sale of Steel Scrap by Ship Breakers. Sale Type: Ship breaking | Rate: 18%.',
+                'description' => 'Sale of Steel Scrap by Ship Breakers. Sale Type: Ship breaking | Rate: 18% | Buyer: Unregistered.',
                 'sample_payload' => [
                     'invoiceType' => 'Sale Invoice',
                     'invoiceDate' => '2025-05-26',
@@ -166,12 +166,13 @@ class SandboxScenarioSeeder extends Seeder
                     'buyerBusinessName' => 'FERTILIZER MANUFAC IRS NEW',
                     'buyerProvince' => 'Sindh',
                     'buyerAddress' => 'Karachi',
+                    'buyerRegistrationType' => 'Unregistered',
                     'invoiceRefNo' => 'SI-20250421-001',
                     'scenarioId' => 'SN004',
                     'items' => [
                         [
                             'hsCode' => '7204.1010',
-                            'productDescription' => '',
+                            'productDescription' => 'Steel Scrap',
                             'rate' => '18%',
                             'uoM' => 'MT',
                             'quantity' => 1,
@@ -339,8 +340,8 @@ class SandboxScenarioSeeder extends Seeder
                             'rate' => '18%',
                             'uoM' => 'Numbers, pieces, units',
                             'quantity' => 100,
-                            'totalValues' => 145,
-                            'valueSalesExcludingST' => 0,
+                            'totalValues' => 1180,
+                            'valueSalesExcludingST' => 1000,
                             'fixedNotifiedValueOrRetailPrice' => 1000,
                             'salesTaxApplicable' => 180,
                             'salesTaxWithheldAtSource' => 0,
@@ -423,7 +424,7 @@ class SandboxScenarioSeeder extends Seeder
                             'quantity' => 1000,
                             'totalValues' => 0,
                             'valueSalesExcludingST' => 100,
-                            'fixedNotifiedValueOrRetailPrice' => 0,
+                            'fixedNotifiedValueOrRetailPrice' => 100,
                             'salesTaxApplicable' => 17,
                             'salesTaxWithheldAtSource' => 0,
                             'extraTax' => 0,
@@ -452,6 +453,7 @@ class SandboxScenarioSeeder extends Seeder
                     'buyerBusinessName' => 'FERTILIZER MANUFAC IRS NEW',
                     'buyerProvince' => 'Sindh',
                     'buyerAddress' => 'Karachi',
+                    'buyerRegistrationType' => 'Unregistered',
                     'invoiceRefNo' => '',
                     'dataSource' => '',
                     'scenarioId' => 'SN011',
@@ -853,7 +855,7 @@ class SandboxScenarioSeeder extends Seeder
             [
                 'scenario_code' => 'SN021',
                 'title' => 'Sale of Cement /Concrete Block',
-                'description' => 'Sale of Cement /Concrete Block. Sale Type: Cement /Concrete Block | Rate: Rs.3 per unit | Buyer: Unregistered.',
+                'description' => 'Sale of Cement /Concrete Block. Sale Type: Cement /Concrete Block | Rate: Rs.3 | Buyer: Unregistered.',
                 'sample_payload' => [
                     'invoiceType' => 'Sale Invoice',
                     'invoiceDate' => '2025-04-21',
@@ -872,7 +874,7 @@ class SandboxScenarioSeeder extends Seeder
                         [
                             'hsCode' => '0101.2100',
                             'productDescription' => 'TEST',
-                            'rate' => 'Rs.3 per unit',
+                            'rate' => 'Rs.3',
                             'uoM' => 'Numbers, pieces, units',
                             'quantity' => 12,
                             'valueSalesExcludingST' => 123,
@@ -894,7 +896,7 @@ class SandboxScenarioSeeder extends Seeder
             [
                 'scenario_code' => 'SN022',
                 'title' => 'Sale of Potassium Chlorate',
-                'description' => 'Sale of Potassium Chlorate. Sale Type: Potassium Chlorate | Rate: 18% + Rs.60/kg (SRO: EIGHTH SCHEDULE Table 1) | Buyer: Unregistered.',
+                'description' => 'Sale of Potassium Chlorate. Sale Type: Potassium Chlorate | Rate: 18% along with rupees 60 per kilogram (SRO: EIGHTH SCHEDULE Table 1) | Buyer: Unregistered.',
                 'sample_payload' => [
                     'invoiceType' => 'Sale Invoice',
                     'invoiceDate' => '2025-04-21',
@@ -913,7 +915,7 @@ class SandboxScenarioSeeder extends Seeder
                         [
                             'hsCode' => '3104.2000',
                             'productDescription' => 'TEST',
-                            'rate' => '18% + Rs.60/kg',
+                            'rate' => '18% along with rupees 60 per kilogram',
                             'uoM' => 'KG',
                             'quantity' => 1,
                             'valueSalesExcludingST' => 100,
@@ -935,7 +937,7 @@ class SandboxScenarioSeeder extends Seeder
             [
                 'scenario_code' => 'SN023',
                 'title' => 'Sale of CNG',
-                'description' => 'Sale of CNG. Sale Type: CNG Sales | Rate: Rs.200/unit (SRO: 581(1)/2024) | Buyer: Unregistered.',
+                'description' => 'Sale of CNG. Sale Type: CNG Sales | Rate: Rs.200 (SRO: 581(1)/2024) | Buyer: Unregistered.',
                 'sample_payload' => [
                     'invoiceType' => 'Sale Invoice',
                     'invoiceDate' => '2025-04-21',
@@ -954,7 +956,7 @@ class SandboxScenarioSeeder extends Seeder
                         [
                             'hsCode' => '0101.2100',
                             'productDescription' => 'TEST',
-                            'rate' => 'Rs.200/unit',
+                            'rate' => 'Rs.200',
                             'uoM' => 'Numbers, pieces, units',
                             'quantity' => 123,
                             'valueSalesExcludingST' => 234,
@@ -976,7 +978,7 @@ class SandboxScenarioSeeder extends Seeder
             [
                 'scenario_code' => 'SN024',
                 'title' => 'Sale Of Goods Listed in SRO 297(1)/2023',
-                'description' => 'Sale Of Goods Listed in SRO 297(1)/2023. Sale Type: Goods as per SRO.297(I)/2023 | Rate: 25% (SRO: 297(I)/2023-Table-I) | Buyer: Unregistered.',
+                'description' => 'Sale Of Goods Listed in SRO 297(1)/2023. Sale Type: Goods as per SRO.297(|)/2023 | Rate: 25% (SRO: 297(I)/2023-Table-I) | Buyer: Unregistered.',
                 'sample_payload' => [
                     'invoiceType' => 'Sale Invoice',
                     'invoiceDate' => '2025-04-21',
@@ -1008,7 +1010,7 @@ class SandboxScenarioSeeder extends Seeder
                             'fedPayable' => 0,
                             'discount' => 0,
                             'totalValues' => 0,
-                            'saleType' => 'Goods as per SRO.297(I)/2023',
+                            'saleType' => 'Goods as per SRO.297(|)/2023',
                             'sroItemSerialNo' => '12',
                         ],
                     ],
@@ -1058,7 +1060,7 @@ class SandboxScenarioSeeder extends Seeder
             [
                 'scenario_code' => 'SN026',
                 'title' => 'Sale Of Goods at Standard Rate to End Consumers by Retailers',
-                'description' => 'Sale Of Goods at Standard Rate to End Consumers by Retailers. Sale Type: Goods at standard rate (default) | Rate: 18% | Buyer: Registered.',
+                'description' => 'Sale Of Goods at Standard Rate to End Consumers by Retailers. Sale Type: Goods at standard rate (default) | Rate: 18% | Buyer: Unregistered.',
                 'sample_payload' => [
                     'invoiceType' => 'Sale Invoice',
                     'invoiceDate' => '2025-05-16',
@@ -1070,7 +1072,7 @@ class SandboxScenarioSeeder extends Seeder
                     'buyerBusinessName' => 'FERTILIZER MANUFAC IRS NEW',
                     'buyerProvince' => 'Sindh',
                     'buyerAddress' => 'Karachi',
-                    'buyerRegistrationType' => 'Registered',
+                    'buyerRegistrationType' => 'Unregistered',
                     'scenarioId' => 'SN026',
                     'invoiceRefNo' => 'SI-20250421-001',
                     'items' => [
@@ -1099,7 +1101,7 @@ class SandboxScenarioSeeder extends Seeder
             [
                 'scenario_code' => 'SN027',
                 'title' => 'Sale Of 3rd Schedule Goods to End Consumers by Retailers',
-                'description' => 'Sale Of 3rd Schedule Goods to End Consumers by Retailers. Sale Type: 3rd Schedule Goods | Rate: 18% | Buyer: Registered.',
+                'description' => 'Sale Of 3rd Schedule Goods to End Consumers by Retailers. Sale Type: 3rd Schedule Goods | Rate: 18% | Buyer: Unregistered.',
                 'sample_payload' => [
                     'invoiceType' => 'Sale Invoice',
                     'invoiceDate' => '2025-05-10',
@@ -1107,11 +1109,11 @@ class SandboxScenarioSeeder extends Seeder
                     'sellerBusinessName' => 'Company 8',
                     'sellerProvince' => 'Sindh',
                     'sellerAddress' => 'Karachi',
-                    'buyerNTNCNIC' => '7000006',
+                    'buyerNTNCNIC' => '1000000000000',
                     'buyerBusinessName' => 'FERTILIZER MANUFAC IRS NEW',
                     'buyerProvince' => 'Sindh',
                     'buyerAddress' => 'Karachi',
-                    'buyerRegistrationType' => 'Registered',
+                    'buyerRegistrationType' => 'Unregistered',
                     'invoiceRefNo' => '',
                     'scenarioId' => 'SN027',
                     'items' => [
@@ -1121,7 +1123,7 @@ class SandboxScenarioSeeder extends Seeder
                             'rate' => '18%',
                             'uoM' => 'Numbers, pieces, units',
                             'quantity' => 1,
-                            'valueSalesExcludingST' => 0,
+                            'valueSalesExcludingST' => 100,
                             'fixedNotifiedValueOrRetailPrice' => 100,
                             'salesTaxApplicable' => 18,
                             'salesTaxWithheldAtSource' => 0,
@@ -1140,7 +1142,7 @@ class SandboxScenarioSeeder extends Seeder
             [
                 'scenario_code' => 'SN028',
                 'title' => 'Sale of Goods at Reduced Rate to End Consumers by Retailers',
-                'description' => 'Sale of Goods at Reduced Rate to End Consumers by Retailers. Sale Type: Goods at Reduced Rate | Rate: 1% (SRO: EIGHTH SCHEDULE Table 1) | Buyer: Registered.',
+                'description' => 'Sale of Goods at Reduced Rate to End Consumers by Retailers. Sale Type: Goods at Reduced Rate | Rate: 1% (SRO: EIGHTH SCHEDULE Table 1) | Buyer: Unregistered.',
                 'sample_payload' => [
                     'invoiceType' => 'Sale Invoice',
                     'invoiceDate' => '2025-05-16',
@@ -1153,11 +1155,11 @@ class SandboxScenarioSeeder extends Seeder
                     'buyerProvince' => 'Sindh',
                     'buyerAddress' => 'Karachi',
                     'invoiceRefNo' => '',
-                    'buyerRegistrationType' => 'Registered',
+                    'buyerRegistrationType' => 'Unregistered',
                     'scenarioId' => 'SN028',
                     'items' => [
                         [
-                            'hsCode' => '0101.2100',
+                            'hsCode' => '0102.2930',
                             'productDescription' => 'TEST',
                             'rate' => '1%',
                             'uoM' => 'Numbers, pieces, units',
@@ -1166,14 +1168,14 @@ class SandboxScenarioSeeder extends Seeder
                             'fixedNotifiedValueOrRetailPrice' => 100,
                             'salesTaxApplicable' => 0.99,
                             'salesTaxWithheldAtSource' => 0,
-                            'extraTax' => 0,
+                            'extraTax' => '',
                             'furtherTax' => 0,
                             'sroScheduleNo' => 'EIGHTH SCHEDULE Table 1',
                             'fedPayable' => 0,
                             'discount' => 0,
                             'totalValues' => 100,
                             'saleType' => 'Goods at Reduced Rate',
-                            'sroItemSerialNo' => '70',
+                            'sroItemSerialNo' => '82',
                         ],
                     ],
                 ],
