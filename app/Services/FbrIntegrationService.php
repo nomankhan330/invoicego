@@ -1017,10 +1017,12 @@ class FbrIntegrationService implements FbrIntegrationServiceInterface
         ?int $businessId = null,
         ?string $scenarioCode = null
     ): void {
+        $resolvedScenarioCode = $scenarioCode ?: ($requestPayload['scenarioId'] ?? null);
+
         FbrSubmission::create([
             'business_id' => $businessId ?? $invoice?->business_id,
             'invoice_id' => $invoice?->id,
-            'scenario_code' => $scenarioCode,
+            'scenario_code' => $resolvedScenarioCode,
             'environment' => $invoice?->environment ?? 'sandbox',
             'endpoint' => $endpoint,
             'request_payload' => $requestPayload,
@@ -1028,7 +1030,7 @@ class FbrIntegrationService implements FbrIntegrationServiceInterface
             'http_status' => $httpStatus,
             'outcome' => $outcome,
             'error_message' => $errorMessage,
-            'ip_address' => request()->ip(),
+            'ip_address' => \App\Models\ActivityLog::resolveClientIp(),
             'executed_at' => now(),
         ]);
     }

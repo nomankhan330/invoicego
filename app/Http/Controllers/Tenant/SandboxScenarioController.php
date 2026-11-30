@@ -25,15 +25,16 @@ class SandboxScenarioController extends Controller
         // Get map of passed/failed statuses for this business
         $progress = $business->sandboxScenarios()->get()->keyBy('id');
 
-        // Group recent attempt logs by scenario code
-        $recentAttempts = FbrSubmission::where('business_id', $business->id)
+        // Fetch recent attempt logs for this business (both grouped by scenario and flat chronological list)
+        $allAttempts = FbrSubmission::where('business_id', $business->id)
             ->whereNotNull('scenario_code')
             ->latest('id')
-            ->take(100)
-            ->get()
-            ->groupBy('scenario_code');
+            ->take(250)
+            ->get();
 
-        return view('tenant.scenarios.index', compact('business', 'scenarios', 'progress', 'recentAttempts'));
+        $recentAttempts = $allAttempts->groupBy('scenario_code');
+
+        return view('tenant.scenarios.index', compact('business', 'scenarios', 'progress', 'recentAttempts', 'allAttempts'));
     }
 
     public function validateScenario(Request $request)

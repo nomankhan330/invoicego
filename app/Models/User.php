@@ -99,17 +99,17 @@ class User extends Authenticatable implements FilamentUser
 
     public function scopeClients(Builder $query): Builder
     {
-        return $query->where('is_super_admin', false)
+        return $query->where('users.is_super_admin', false)
             ->where(function (Builder $q) {
-                $q->whereNull('admin_role')->orWhere('admin_role', 'user');
+                $q->whereNull('users.admin_role')->orWhere('users.admin_role', 'user');
             });
     }
 
     public function scopeAdminStaff(Builder $query): Builder
     {
         return $query->where(function (Builder $q) {
-            $q->where('is_super_admin', true)
-              ->orWhereIn('admin_role', ['super_admin', 'admin', 'support_staff']);
+            $q->where('users.is_super_admin', true)
+              ->orWhereIn('users.admin_role', ['super_admin', 'admin', 'support_staff']);
         });
     }
 

@@ -96,6 +96,15 @@ class FbrSubmissionResource extends Resource
                     ->sortable()
                     ->weight('bold'),
 
+                Tables\Columns\TextColumn::make('scenario_code')
+                    ->label('Scenario')
+                    ->badge()
+                    ->color('primary')
+                    ->fontFamily('mono')
+                    ->searchable()
+                    ->sortable()
+                    ->placeholder('Invoice'),
+
                 Tables\Columns\TextColumn::make('environment')
                     ->label('Mode')
                     ->badge()
@@ -108,7 +117,8 @@ class FbrSubmissionResource extends Resource
                 Tables\Columns\TextColumn::make('endpoint')
                     ->label('Endpoint')
                     ->fontFamily('mono')
-                    ->limit(35),
+                    ->limit(30)
+                    ->toggleable(isToggledHiddenByDefault: true),
 
                 Tables\Columns\TextColumn::make('http_status')
                     ->label('HTTP')
@@ -131,9 +141,19 @@ class FbrSubmissionResource extends Resource
                         default => 'gray',
                     }),
 
+                Tables\Columns\TextColumn::make('error_message')
+                    ->label('Error / Details')
+                    ->limit(45)
+                    ->tooltip(fn (?string $state): ?string => $state)
+                    ->placeholder('—')
+                    ->searchable(),
+
                 Tables\Columns\TextColumn::make('ip_address')
-                    ->label('Server IP')
+                    ->label('Public IP')
+                    ->badge()
+                    ->color('gray')
                     ->fontFamily('mono')
+                    ->copyable()
                     ->placeholder('127.0.0.1'),
             ])
             ->filters([

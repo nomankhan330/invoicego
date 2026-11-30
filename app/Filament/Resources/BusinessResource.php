@@ -139,6 +139,7 @@ class BusinessResource extends Resource
                             ->placeholder('ahmed.khan@company.com')
                             ->email()
                             ->maxLength(255)
+                            ->dehydrateStateUsing(fn (?string $state): ?string => $state !== null ? strtolower(trim($state)) : null)
                             ->unique(table: User::class, column: 'email')
                             ->required(fn (string $operation, Get $get): bool => $operation === 'create' && $get('owner_mode') === 'create_new')
                             ->visible(fn (string $operation, Get $get): bool => $operation === 'create' && $get('owner_mode') === 'create_new')
@@ -240,6 +241,11 @@ class BusinessResource extends Resource
                                     ->default(['All Other Sectors'])
                                     ->columns(3)
                                     ->required()
+                                    ->afterStateHydrated(function (Forms\Components\CheckboxList $component, $state): void {
+                                        if (is_string($state)) {
+                                            $component->state(array_values(array_filter(array_map('trim', explode(',', $state)))));
+                                        }
+                                    })
                                     ->formatStateUsing(function ($state): array {
                                         if (is_array($state)) {
                                             return array_values(array_filter($state));
@@ -249,7 +255,7 @@ class BusinessResource extends Resource
                                         }
                                         return array_values(array_filter(array_map('trim', explode(',', (string) $state))));
                                     })
-                                    ->dehydrateStateUsing(fn ($state): string => is_array($state) ? implode(', ', array_filter($state)) : (string) $state)
+                                    ->dehydrateStateUsing(fn ($state): string => is_array($state) ? implode(', ', array_values(array_unique(array_filter($state)))) : trim((string) $state))
                                     ->helperText('* If your business nature & sector is different, please select appropriate business nature and sector.')
                                     ->columnSpan(2),
                             ])

@@ -427,7 +427,20 @@
 
             <!-- Attempt History Card -->
             <div class="scenario-card shadow-sm mb-3">
-                <h6 class="fw-bold text-dark mb-3">Attempt history</h6>
+                <div class="d-flex flex-wrap justify-content-between align-items-center gap-2 mb-3">
+                    <h6 class="fw-bold text-dark mb-0">Attempt history</h6>
+                    <div class="btn-group btn-group-sm" role="group" aria-label="Attempt history filter">
+                        <button type="button" class="btn btn-primary active" id="btnHistoryFilterCurrent" data-history-filter="current" style="font-size: 11.5px; background: #1E50FF; border-color: #1E50FF;">
+                            Current (<span id="historyFilterCurrentCode">SN001</span>)
+                        </button>
+                        <button type="button" class="btn btn-outline-secondary" id="btnHistoryFilterAll" data-history-filter="all" style="font-size: 11.5px;">
+                            All scenarios
+                        </button>
+                        <button type="button" class="btn btn-outline-danger" id="btnHistoryFilterFailed" data-history-filter="failed" style="font-size: 11.5px;">
+                            Failed only
+                        </button>
+                    </div>
+                </div>
                 <div id="attemptHistoryContainer">
                     <div class="text-secondary small py-2" id="noAttemptsNotice">
                         No attempts yet for <span id="historyScenarioCode">SN001</span>.
@@ -437,6 +450,7 @@
                             <thead class="table-light">
                                 <tr>
                                     <th>WHEN</th>
+                                    <th>SCENARIO</th>
                                     <th>STATUS</th>
                                     <th>RESULT / FBR CODE</th>
                                     <th>DETAILS</th>
@@ -484,9 +498,11 @@ document.addEventListener('DOMContentLoaded', function () {
     const scenariosData = @json($scenarios->keyBy('scenario_code'));
     const progressData = @json($progress);
     const recentAttempts = @json($recentAttempts);
+    const allAttempts = @json($allAttempts ?? []);
     const businessData = @json($business);
 
     let currentCode = 'SN001';
+    let historyFilterMode = 'current';
     let currentExtraTopFields = {};
     const standardTopKeys = new Set([
         'invoiceType', 'invoiceDate', 'sellerNTNCNIC', 'sellerBusinessName', 'sellerProvince',
@@ -761,9 +777,22 @@ document.addEventListener('DOMContentLoaded', function () {
         rawPre.textContent = typeof rawObj === 'string' ? rawObj : JSON.stringify(rawObj, null, 2);
     }
 
-    // Load attempt history table
+    // Load attempt history table (supports Current scenario, All scenarios, and Failed only)
     function loadHistory(code) {
-        const attempts = recentAttempts[code] || [];
+        const filterCodeEl = document.getElementById('historyFilterCurrentCode');
+        if (filterCodeEl) {
+            filterCodeEl.textContent = code;
+        }
+
+        let attempts = [];
+        if (historyFilterMode === 'all') {
+            attempts = allAttempts;
+        } else if (historyFilterMode === 'failed') {
+            attempts = allAttempts.filter(att => att.outcome !== 'success' && att.outcome !== 'passed');
+        } else {
+            attempts = recentAttempts[code] || [];
+        }
+
         const noNotice = document.getElementById('noAttemptsNotice');
         const tableWrapper = document.getElementById('attemptHistoryTableWrapper');
         const tbody = document.getElementById('attemptHistoryTableBody');
@@ -771,6 +800,13 @@ document.addEventListener('DOMContentLoaded', function () {
         tbody.innerHTML = '';
         if (attempts.length === 0) {
             noNotice.classList.remove('d-none');
+            if (historyFilterMode === 'failed') {
+                noNotice.textContent = 'No failed attempts recorded across any scenario.';
+            } else if (historyFilterMode === 'all') {
+                noNotice.textContent = 'No sandbox attempts recorded yet.';
+            } else {
+                noNotice.innerHTML = 'No attempts yet for <span id="historyScenarioCode">' + escapeHtml(code) + '</span>.';
+            }
             tableWrapper.classList.add('d-none');
         } else {
             noNotice.classList.add('d-none');
@@ -779,6 +815,7 @@ document.addEventListener('DOMContentLoaded', function () {
             attempts.forEach(att => {
                 const tr = document.createElement('tr');
                 const isSuccess = att.outcome === 'success' || att.outcome === 'passed';
+                const scCode = att.scenario_code || (att.request_payload && att.request_payload.scenarioId) || code || '—';
                 const statusBadge = isSuccess
                     ? '<span class="badge bg-success bg-opacity-10 text-success">PASSED</span>'
                     : '<span class="badge bg-danger bg-opacity-10 text-danger">FAILED</span>';
@@ -796,14 +833,51 @@ document.addEventListener('DOMContentLoaded', function () {
 
                 tr.innerHTML = `
                     <td class="text-nowrap text-secondary">${new Date(att.executed_at || att.created_at).toLocaleTimeString([], {hour: '2-digit', minute:'2-digit'})}</td>
+                    <td class="text-nowrap">
+                        <button type="button" class="badge border-0 font-monospace px-2 py-1" data-jump-scenario="${escapeHtml(scCode)}" style="background: #EFF6FF; color: #1E50FF; font-weight: 700; cursor: pointer;" title="Open ${escapeHtml(scCode)}">
+                            ${escapeHtml(scCode)}
+                        </button>
+                    </td>
                     <td>${statusBadge}</td>
-                    <td class="font-monospace text-dark">${escapeHtml(fbrCode)}</td>
+                    <td class="font-monospace text-dark text-nowrap">${escapeHtml(fbrCode)}</td>
                     <td class="small ${isSuccess ? 'text-secondary' : 'text-danger'}">${escapeHtml(message)}</td>
                 `;
                 tbody.appendChild(tr);
             });
+
+            tbody.querySelectorAll('[data-jump-scenario]').forEach(btn => {
+                btn.addEventListener('click', function () {
+                    const targetCode = this.getAttribute('data-jump-scenario');
+                    if (targetCode && scenariosData[targetCode] && targetCode !== currentCode) {
+                        loadScenario(targetCode);
+                    }
+                });
+            });
         }
     }
+
+    // Attempt history filter buttons (Current / All / Failed only)
+    document.querySelectorAll('[data-history-filter]').forEach(btn => {
+        btn.addEventListener('click', function () {
+            historyFilterMode = this.getAttribute('data-history-filter') || 'current';
+            document.querySelectorAll('[data-history-filter]').forEach(b => {
+                const isSelected = b.getAttribute('data-history-filter') === historyFilterMode;
+                b.classList.toggle('active', isSelected);
+                if (b.getAttribute('data-history-filter') === 'current') {
+                    b.className = isSelected ? 'btn btn-primary active' : 'btn btn-outline-secondary';
+                    b.style.background = isSelected ? '#1E50FF' : '';
+                    b.style.borderColor = isSelected ? '#1E50FF' : '';
+                } else if (b.getAttribute('data-history-filter') === 'all') {
+                    b.className = isSelected ? 'btn btn-primary active' : 'btn btn-outline-secondary';
+                    b.style.background = isSelected ? '#1E50FF' : '';
+                    b.style.borderColor = isSelected ? '#1E50FF' : '';
+                } else if (b.getAttribute('data-history-filter') === 'failed') {
+                    b.className = isSelected ? 'btn btn-danger active' : 'btn btn-outline-danger';
+                }
+            });
+            loadHistory(currentCode);
+        });
+    });
 
     // Attach click events on sidebar items
     document.querySelectorAll('.scenario-nav-item').forEach(item => {
@@ -917,13 +991,16 @@ document.addEventListener('DOMContentLoaded', function () {
             if (!recentAttempts[currentCode]) {
                 recentAttempts[currentCode] = [];
             }
-            recentAttempts[currentCode].unshift({
+            const newValidateAttempt = {
+                scenario_code: currentCode,
                 executed_at: new Date().toISOString(),
                 outcome: data.success ? 'success' : 'rejected',
                 http_status: data.http_status || 200,
                 error_message: data.success ? null : ((data.errors && data.errors.length) ? data.errors.join('; ') : data.message),
                 response_payload: data.fbr_response || {}
-            });
+            };
+            recentAttempts[currentCode].unshift(newValidateAttempt);
+            allAttempts.unshift(newValidateAttempt);
             loadHistory(currentCode);
         })
         .catch(err => {
@@ -1026,13 +1103,16 @@ document.addEventListener('DOMContentLoaded', function () {
                 recentAttempts[currentCode] = [];
             }
             const errs = data.errors || (data.result && data.result.errors) || [];
-            recentAttempts[currentCode].unshift({
+            const newSubmitAttempt = {
+                scenario_code: currentCode,
                 executed_at: new Date().toISOString(),
                 outcome: data.success ? 'success' : 'rejected',
                 http_status: data.http_status || (data.result && data.result.http_status) || 200,
                 error_message: data.success ? null : (errs.length ? errs.join('; ') : data.message),
                 response_payload: rawResp
-            });
+            };
+            recentAttempts[currentCode].unshift(newSubmitAttempt);
+            allAttempts.unshift(newSubmitAttempt);
             loadHistory(currentCode);
         })
         .catch(err => {

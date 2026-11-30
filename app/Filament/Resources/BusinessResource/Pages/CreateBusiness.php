@@ -41,8 +41,17 @@ class CreateBusiness extends CreateRecord
             $data['uuid'] = (string) Str::uuid();
             $data['ntn_cnic'] = preg_replace('/\D/', '', (string) ($data['ntn_cnic'] ?? ''));
             if (is_array($data['sector'] ?? null)) {
-                $data['sector'] = implode(', ', array_filter($data['sector']));
+                $data['sector'] = implode(', ', array_values(array_unique(array_filter(array_map('trim', $data['sector'])))));
             }
+            $data['sector'] = trim((string) ($data['sector'] ?? '')) ?: 'All Other Sectors';
+
+            if (!is_array($data['business_natures'] ?? null) || empty($data['business_natures'])) {
+                $data['business_natures'] = array_values(array_filter((array) ($data['business_natures'] ?? [])));
+                if (empty($data['business_natures'])) {
+                    $data['business_natures'] = ['Other'];
+                }
+            }
+
             $data['is_retailer_registered'] = (bool) ($data['is_retailer_registered'] ?? false);
             if (!isset($data['invoice_limit']) || $data['invoice_limit'] === '' || $data['invoice_limit'] === null) {
                 $data['invoice_limit'] = (int) \App\Models\SystemSetting::get('default_invoice_limit', 50);
@@ -57,14 +66,18 @@ class CreateBusiness extends CreateRecord
             $business = Business::create($data);
 
             $linkedUser = null;
-            if ($ownerMode === 'create_new' && !empty($ownerEmail)) {
+            $normalizedEmail = $ownerEmail ? strtolower(trim((string) $ownerEmail)) : null;
+
+            if ($ownerMode === 'create_new' && !empty($normalizedEmail)) {
                 $linkedUser = User::create([
-                    'name' => $ownerName,
-                    'email' => $ownerEmail,
-                    'phone' => $ownerPhone,
-                    'password' => Hash::make($ownerPassword),
+                    'name' => trim((string) $ownerName),
+                    'email' => $normalizedEmail,
+                    'phone' => $ownerPhone ? trim((string) $ownerPhone) : null,
+                    'password' => Hash::make((string) $ownerPassword),
                     'status' => 'active',
                     'is_super_admin' => false,
+                    'admin_role' => 'user',
+                    'email_notifications_enabled' => true,
                 ]);
             } elseif ($ownerMode === 'link_existing' && !empty($existingOwnerId)) {
                 $linkedUser = User::find($existingOwnerId);
