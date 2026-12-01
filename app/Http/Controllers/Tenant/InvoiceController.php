@@ -16,6 +16,7 @@ use App\Services\Contracts\TenantServiceInterface;
 use Carbon\Carbon;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\Auth;
+use Illuminate\Support\Facades\Cache;
 use Illuminate\Support\Str;
 
 class InvoiceController extends Controller
@@ -1188,7 +1189,7 @@ class InvoiceController extends Controller
 
         $parsedCount = count($stagedRows);
         $batchId = (string) Str::uuid();
-        session()->put("bulk_batches.{$batchId}", [
+        $this->putBulkBatch($batchId, [
             'business_id' => $business->id,
             'filename' => $file->getClientOriginalName(),
             'environment' => $activeEnv,
@@ -1212,11 +1213,11 @@ class InvoiceController extends Controller
     public function bulkReview(string $batchId)
     {
         $business = $this->tenantService->getActiveBusiness();
-        $batch = session("bulk_batches.{$batchId}");
+        $batch = $this->getBulkBatch($batchId);
 
         if (!is_array($batch) || (int) ($batch['business_id'] ?? 0) !== (int) $business->id) {
             return redirect()->route('tenant.invoices.bulk-upload')
-                ->with('error', 'Bulk upload batch session not found or expired. Please upload your spreadsheet again.');
+                ->with('error', 'Bulk upload batch not found or expired. Please upload your spreadsheet again.');
         }
 
         $rows = $batch['rows'] ?? [];
@@ -1250,7 +1251,7 @@ class InvoiceController extends Controller
         }
 
         $batch['rows'] = $rows;
-        session()->put("bulk_batches.{$batchId}", $batch);
+        $this->putBulkBatch($batchId, $batch);
 
         $activeEnv = $business->getEffectiveEnvironment();
 
@@ -1266,10 +1267,10 @@ class InvoiceController extends Controller
     public function bulkValidateInvoice(Request $request, string $batchId, string $uuid)
     {
         $business = $this->tenantService->getActiveBusiness();
-        $batch = session("bulk_batches.{$batchId}");
+        $batch = $this->getBulkBatch($batchId);
 
         if (!is_array($batch) || (int) ($batch['business_id'] ?? 0) !== (int) $business->id) {
-            return response()->json(['valid' => false, 'message' => 'Bulk batch session expired.', 'errors' => ['Bulk batch session expired.']], 404);
+            return response()->json(['valid' => false, 'message' => 'Bulk batch expired.', 'errors' => ['Bulk batch expired.']], 404);
         }
 
         $rows = $batch['rows'] ?? [];
@@ -1325,7 +1326,7 @@ class InvoiceController extends Controller
                 $rows[$rowIndex]['message'] = $result['message'] ?? ($isValid ? 'Validated by FBR.' : 'Validation failed.');
                 $rows[$rowIndex]['errors'] = $errors;
                 $batch['rows'] = $rows;
-                session()->put("bulk_batches.{$batchId}", $batch);
+                $this->putBulkBatch($batchId, $batch);
 
                 return response()->json([
                     'row_key' => $row['row_key'],
@@ -1352,7 +1353,7 @@ class InvoiceController extends Controller
             $rows[$rowIndex]['message'] = implode('; ', $preErrors);
             $rows[$rowIndex]['errors'] = $preErrors;
             $batch['rows'] = $rows;
-            session()->put("bulk_batches.{$batchId}", $batch);
+            $this->putBulkBatch($batchId, $batch);
 
             return response()->json([
                 'row_key' => $row['row_key'],
@@ -1376,7 +1377,7 @@ class InvoiceController extends Controller
             $rows[$rowIndex]['message'] = $fbrCheck['message'] ?? 'Validation failed.';
             $rows[$rowIndex]['errors'] = $errors;
             $batch['rows'] = $rows;
-            session()->put("bulk_batches.{$batchId}", $batch);
+            $this->putBulkBatch($batchId, $batch);
 
             return response()->json([
                 'row_key' => $row['row_key'],
@@ -1398,7 +1399,7 @@ class InvoiceController extends Controller
             $rows[$rowIndex]['message'] = $quotaErr;
             $rows[$rowIndex]['errors'] = [$quotaErr];
             $batch['rows'] = $rows;
-            session()->put("bulk_batches.{$batchId}", $batch);
+            $this->putBulkBatch($batchId, $batch);
 
             return response()->json([
                 'row_key' => $row['row_key'],
@@ -1424,7 +1425,7 @@ class InvoiceController extends Controller
         $rows[$rowIndex]['message'] = $fbrCheck['message'] ?? 'Validated by FBR and saved to Invoices.';
         $rows[$rowIndex]['errors'] = [];
         $batch['rows'] = $rows;
-        session()->put("bulk_batches.{$batchId}", $batch);
+        $this->putBulkBatch($batchId, $batch);
 
         return response()->json([
             'row_key' => $row['row_key'],
@@ -1443,10 +1444,10 @@ class InvoiceController extends Controller
     public function bulkSubmitInvoice(Request $request, string $batchId, string $uuid)
     {
         $business = $this->tenantService->getActiveBusiness();
-        $batch = session("bulk_batches.{$batchId}");
+        $batch = $this->getBulkBatch($batchId);
 
         if (!is_array($batch) || (int) ($batch['business_id'] ?? 0) !== (int) $business->id) {
-            return response()->json(['success' => false, 'message' => 'Bulk batch session expired.', 'errors' => ['Bulk batch session expired.']], 404);
+            return response()->json(['success' => false, 'message' => 'Bulk batch expired.', 'errors' => ['Bulk batch expired.']], 404);
         }
 
         $rows = $batch['rows'] ?? [];
@@ -1511,7 +1512,7 @@ class InvoiceController extends Controller
         $rows[$rowIndex]['message'] = $success ? "Accepted by FBR {$envLabel}: {$fbrNo}" : ("FBR {$envLabel} rejected: " . implode('; ', $errors));
         $rows[$rowIndex]['errors'] = $errors;
         $batch['rows'] = $rows;
-        session()->put("bulk_batches.{$batchId}", $batch);
+        $this->putBulkBatch($batchId, $batch);
 
         if ($success) {
             ActivityLog::record('fbr_submission', "Bulk invoice {$invoice->invoice_number} submitted to FBR {$envLabel} (FBR #: {$fbrNo}).", [
@@ -1542,6 +1543,22 @@ class InvoiceController extends Controller
             'message' => $success ? "Accepted by FBR {$envLabel} (FBR #: {$fbrNo})" : ("FBR {$envLabel} rejected submission."),
             'errors' => $errors,
         ]);
+    }
+
+    /**
+     * Persist staged bulk batch in the database cache table (16 MB capacity, serverless-safe on Vercel
+     * even when SESSION_DRIVER=cookie and CACHE_STORE=array).
+     */
+    protected function putBulkBatch(string $batchId, array $data): void
+    {
+        Cache::store('database')->put("bulk_batch:{$batchId}", $data, now()->addHours(12));
+    }
+
+    protected function getBulkBatch(string $batchId): ?array
+    {
+        $data = Cache::store('database')->get("bulk_batch:{$batchId}");
+
+        return is_array($data) ? $data : null;
     }
 
     /**

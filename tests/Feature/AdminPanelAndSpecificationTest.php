@@ -219,12 +219,13 @@ class AdminPanelAndSpecificationTest extends TestCase
         $reviewPage->assertSee('ALI');
         $reviewPage->assertSee('FERTILIZERS');
 
-        // Extract batchId & staged row_key from session
+        // Extract batchId & staged row_key from DB cache (serverless-safe on Vercel)
         preg_match('#/invoices/bulk-upload/([^/]+)/review$#', $reviewUrl, $bm);
         $batchId = $bm[1] ?? '';
         $this->assertNotEmpty($batchId);
 
-        $batch = session("bulk_batches.{$batchId}");
+        $batch = \Illuminate\Support\Facades\Cache::store('database')->get("bulk_batch:{$batchId}");
+        $this->assertIsArray($batch);
         $this->assertCount(1, $batch['rows']);
         $rowKey = $batch['rows'][0]['row_key'];
 
@@ -237,7 +238,7 @@ class AdminPanelAndSpecificationTest extends TestCase
 
         // Set staged row date inside current PST month for live validation checks
         $batch['rows'][0]['payload']['invoice_date'] = now('Asia/Karachi')->format('Y-m-d');
-        session()->put("bulk_batches.{$batchId}", $batch);
+        \Illuminate\Support\Facades\Cache::store('database')->put("bulk_batch:{$batchId}", $batch, now()->addHours(12));
 
         config(['services.fbr.use_simulator' => false]);
         $this->business->update(['sandbox_token' => 'sb-bulk-token']);
@@ -346,7 +347,7 @@ class AdminPanelAndSpecificationTest extends TestCase
         ]);
 
         preg_match('#/invoices/bulk-upload/([^/]+)/review$#', $csvReviewUrl, $cm);
-        $csvBatch = session("bulk_batches.{$cm[1]}");
+        $csvBatch = \Illuminate\Support\Facades\Cache::store('database')->get("bulk_batch:{$cm[1]}");
         $csvRowKey = $csvBatch['rows'][0]['row_key'];
 
         $this->actingAs($this->regularUser)->postJson(
