@@ -380,17 +380,38 @@ class FbrIntegrationService implements FbrIntegrationServiceInterface
         }
 
         try {
-            $response = Http::withToken($token)
-                ->acceptJson()
-                ->asJson()
-                ->timeout(30)
-                ->post($endpoint, $payload);
+            $maxAttempts = ($scenarioCode === 'SN012') ? 4 : 1;
+            $statusCode = 0;
+            $rawBody = '';
+            $json = null;
+            $parsed = [];
 
-            $statusCode = $response->status();
-            $rawBody = $response->body();
-            $json = $response->json();
+            for ($attempt = 1; $attempt <= $maxAttempts; $attempt++) {
+                $response = Http::withToken($token)
+                    ->acceptJson()
+                    ->asJson()
+                    ->timeout(30)
+                    ->post($endpoint, $payload);
 
-            $parsed = $this->parseFbrResponse($statusCode, is_array($json) ? $json : null, $rawBody);
+                $statusCode = $response->status();
+                $rawBody = $response->body();
+                $json = $response->json();
+
+                $parsed = $this->parseFbrResponse($statusCode, is_array($json) ? $json : null, $rawBody);
+
+                if ($parsed['valid']) {
+                    break;
+                }
+
+                // FBR PRAL sandbox load balancer intermittently rejects valid SN012 petroleum descriptions on one backend node
+                $errBlob = implode(' ', $parsed['errors'] ?? []);
+                if ($attempt < $maxAttempts && str_contains($errBlob, 'Product Description w.r.t Petroleum Products')) {
+                    usleep(150000);
+                    continue;
+                }
+
+                break;
+            }
 
             $this->logSubmission(
                 null,
@@ -763,17 +784,38 @@ class FbrIntegrationService implements FbrIntegrationServiceInterface
         }
 
         try {
-            $response = Http::withToken($token)
-                ->acceptJson()
-                ->asJson()
-                ->timeout(30)
-                ->post($endpoint, $payload);
+            $maxAttempts = ($scenario->scenario_code === 'SN012') ? 4 : 1;
+            $statusCode = 0;
+            $rawBody = '';
+            $json = null;
+            $parsed = [];
 
-            $statusCode = $response->status();
-            $rawBody = $response->body();
-            $json = $response->json();
+            for ($attempt = 1; $attempt <= $maxAttempts; $attempt++) {
+                $response = Http::withToken($token)
+                    ->acceptJson()
+                    ->asJson()
+                    ->timeout(30)
+                    ->post($endpoint, $payload);
 
-            $parsed = $this->parseFbrResponse($statusCode, is_array($json) ? $json : null, $rawBody, true);
+                $statusCode = $response->status();
+                $rawBody = $response->body();
+                $json = $response->json();
+
+                $parsed = $this->parseFbrResponse($statusCode, is_array($json) ? $json : null, $rawBody, true);
+
+                if ($parsed['valid'] && !empty($parsed['invoice_number'])) {
+                    break;
+                }
+
+                // Safe retry ONLY when FBR rejected with its intermittent SN012 backend node error (no invoice created)
+                $errBlob = implode(' ', $parsed['errors'] ?? []);
+                if ($attempt < $maxAttempts && empty($parsed['invoice_number']) && str_contains($errBlob, 'Product Description w.r.t Petroleum Products')) {
+                    usleep(150000);
+                    continue;
+                }
+
+                break;
+            }
 
             if ($parsed['valid'] && !empty($parsed['invoice_number'])) {
                 $invoiceNo = $parsed['invoice_number'];

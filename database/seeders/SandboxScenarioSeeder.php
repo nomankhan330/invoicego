@@ -500,8 +500,8 @@ class SandboxScenarioSeeder extends Seeder
                     'buyerRegistrationType' => 'Unregistered',
                     'items' => [
                         [
-                            'hsCode' => '2710.1210',
-                            'productDescription' => 'Motor spirit',
+                            'hsCode' => '2710.1931',
+                            'productDescription' => 'HSD',
                             'rate' => '1.43%',
                             'uoM' => 'Liter',
                             'quantity' => 100,
