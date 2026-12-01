@@ -380,7 +380,7 @@ class FbrIntegrationService implements FbrIntegrationServiceInterface
         }
 
         try {
-            $maxAttempts = ($scenarioCode === 'SN012') ? 4 : 1;
+            $maxAttempts = ($scenarioCode === 'SN012') ? 12 : 1;
             $statusCode = 0;
             $rawBody = '';
             $json = null;
@@ -403,10 +403,12 @@ class FbrIntegrationService implements FbrIntegrationServiceInterface
                     break;
                 }
 
-                // FBR PRAL sandbox load balancer intermittently rejects valid SN012 petroleum descriptions on one backend node
+                // FBR PRAL sandbox load balancer intermittently rejects valid SN012 payloads across backend nodes
                 $errBlob = implode(' ', $parsed['errors'] ?? []);
-                if ($attempt < $maxAttempts && str_contains($errBlob, 'Product Description w.r.t Petroleum Products')) {
-                    usleep(150000);
+                $isTransientSn012 = str_contains($errBlob, 'Product Description w.r.t Petroleum Products')
+                    || stripos($errBlob, 'Please Provide Petroleum Levy on') !== false;
+                if ($attempt < $maxAttempts && $isTransientSn012) {
+                    usleep(80000);
                     continue;
                 }
 
@@ -784,7 +786,7 @@ class FbrIntegrationService implements FbrIntegrationServiceInterface
         }
 
         try {
-            $maxAttempts = ($scenario->scenario_code === 'SN012') ? 4 : 1;
+            $maxAttempts = ($scenario->scenario_code === 'SN012') ? 12 : 1;
             $statusCode = 0;
             $rawBody = '';
             $json = null;
@@ -809,8 +811,10 @@ class FbrIntegrationService implements FbrIntegrationServiceInterface
 
                 // Safe retry ONLY when FBR rejected with its intermittent SN012 backend node error (no invoice created)
                 $errBlob = implode(' ', $parsed['errors'] ?? []);
-                if ($attempt < $maxAttempts && empty($parsed['invoice_number']) && str_contains($errBlob, 'Product Description w.r.t Petroleum Products')) {
-                    usleep(150000);
+                $isTransientSn012 = str_contains($errBlob, 'Product Description w.r.t Petroleum Products')
+                    || stripos($errBlob, 'Please Provide Petroleum Levy on') !== false;
+                if ($attempt < $maxAttempts && empty($parsed['invoice_number']) && $isTransientSn012) {
+                    usleep(80000);
                     continue;
                 }
 
