@@ -504,10 +504,17 @@ document.addEventListener('DOMContentLoaded', function () {
     let currentCode = 'SN001';
     let historyFilterMode = 'current';
     let currentExtraTopFields = {};
+    let currentExtraItemFields = {};
     const standardTopKeys = new Set([
         'invoiceType', 'invoiceDate', 'sellerNTNCNIC', 'sellerBusinessName', 'sellerProvince',
         'sellerAddress', 'buyerNTNCNIC', 'buyerBusinessName', 'buyerProvince', 'buyerAddress',
         'buyerRegistrationType', 'invoiceRefNo', 'scenarioId', 'items'
+    ]);
+    const standardItemKeys = new Set([
+        'hsCode', 'productDescription', 'rate', 'uoM', 'uom', 'quantity', 'totalValues',
+        'valueSalesExcludingST', 'fixedNotifiedValueOrRetailPrice', 'salesTaxApplicable',
+        'salesTaxWithheldAtSource', 'extraTax', 'furtherTax', 'sroScheduleNo', 'fedPayable',
+        'discount', 'saleType', 'sroItemSerialNo'
     ]);
     const formFields = [
         'field_invoiceType', 'field_invoiceDate', 'field_sellerNTN', 'field_sellerBusinessName',
@@ -600,6 +607,12 @@ document.addEventListener('DOMContentLoaded', function () {
         document.getElementById('field_scenarioId').value = payload.scenarioId ?? currentCode;
 
         const itm = (payload.items && payload.items[0]) ? payload.items[0] : {};
+        currentExtraItemFields = {};
+        Object.keys(itm || {}).forEach(k => {
+            if (!standardItemKeys.has(k)) {
+                currentExtraItemFields[k] = itm[k];
+            }
+        });
         document.getElementById('item_hsCode').value = itm.hsCode ?? '';
         document.getElementById('item_productDescription').value = itm.productDescription ?? '';
         document.getElementById('item_rate').value = itm.rate ?? '';
@@ -648,27 +661,31 @@ document.addEventListener('DOMContentLoaded', function () {
             payload[k] = currentExtraTopFields[k];
         });
 
-        payload.items = [
-            {
-                hsCode: document.getElementById('item_hsCode').value,
-                productDescription: document.getElementById('item_productDescription').value,
-                rate: document.getElementById('item_rate').value,
-                uoM: document.getElementById('item_uoM').value,
-                quantity: parseFloat(document.getElementById('item_quantity').value) || 0,
-                totalValues: parseFloat(document.getElementById('item_totalValues').value) || 0,
-                valueSalesExcludingST: parseFloat(document.getElementById('item_valueSalesExcludingST').value) || 0,
-                fixedNotifiedValueOrRetailPrice: parseFloat(document.getElementById('item_fixedNotifiedValueOrRetailPrice').value) || 0,
-                salesTaxApplicable: parseFloat(document.getElementById('item_salesTaxApplicable').value) || 0,
-                salesTaxWithheldAtSource: parseFloat(document.getElementById('item_salesTaxWithheldAtSource').value) || 0,
-                extraTax: extraTaxVal,
-                furtherTax: parseFloat(document.getElementById('item_furtherTax').value) || 0,
-                sroScheduleNo: document.getElementById('item_sroScheduleNo').value,
-                fedPayable: parseFloat(document.getElementById('item_fedPayable').value) || 0,
-                discount: parseFloat(document.getElementById('item_discount').value) || 0,
-                saleType: document.getElementById('item_saleType').value,
-                sroItemSerialNo: document.getElementById('item_sroItemSerialNo').value
-            }
-        ];
+        const itemObj = {
+            hsCode: document.getElementById('item_hsCode').value,
+            productDescription: document.getElementById('item_productDescription').value,
+            rate: document.getElementById('item_rate').value,
+            uoM: document.getElementById('item_uoM').value,
+            quantity: parseFloat(document.getElementById('item_quantity').value) || 0,
+            totalValues: parseFloat(document.getElementById('item_totalValues').value) || 0,
+            valueSalesExcludingST: parseFloat(document.getElementById('item_valueSalesExcludingST').value) || 0,
+            fixedNotifiedValueOrRetailPrice: parseFloat(document.getElementById('item_fixedNotifiedValueOrRetailPrice').value) || 0,
+            salesTaxApplicable: parseFloat(document.getElementById('item_salesTaxApplicable').value) || 0,
+            salesTaxWithheldAtSource: parseFloat(document.getElementById('item_salesTaxWithheldAtSource').value) || 0,
+            extraTax: extraTaxVal,
+            furtherTax: parseFloat(document.getElementById('item_furtherTax').value) || 0,
+            sroScheduleNo: document.getElementById('item_sroScheduleNo').value,
+            fedPayable: parseFloat(document.getElementById('item_fedPayable').value) || 0,
+            discount: parseFloat(document.getElementById('item_discount').value) || 0,
+            saleType: document.getElementById('item_saleType').value,
+            sroItemSerialNo: document.getElementById('item_sroItemSerialNo').value
+        };
+
+        Object.keys(currentExtraItemFields).forEach(k => {
+            itemObj[k] = currentExtraItemFields[k];
+        });
+
+        payload.items = [itemObj];
 
         return payload;
     }
