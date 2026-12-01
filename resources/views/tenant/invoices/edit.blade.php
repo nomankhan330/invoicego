@@ -163,7 +163,16 @@
             <h1 class="h4 fw-bold mb-0 text-dark font-display" style="font-weight: 800; text-transform: uppercase;">EDIT SALE INVOICE: {{ $invoice->invoice_number }}</h1>
             <p class="text-secondary small mb-0">Modify items, pricing or buyer parameters before final FBR submission</p>
         </div>
-        <div>
+        <div class="d-flex align-items-center gap-2">
+            @if ($business->isProductionActive())
+                <span class="badge rounded-pill bg-success-subtle text-success border border-success-subtle px-3 py-2 fw-semibold" style="font-size: 13px;">
+                    <span class="me-1">●</span> PRODUCTION
+                </span>
+            @else
+                <span class="badge rounded-pill px-3 py-2 fw-semibold" style="font-size: 13px; background-color: #FEF3C7; color: #B45309; border: 1px solid #FDE68A;">
+                    <span class="me-1" style="color: #D97706;">●</span> SANDBOX
+                </span>
+            @endif
             <a href="{{ route('tenant.invoices.show', $invoice->uuid) }}" class="btn btn-outline-secondary btn-sm">
                 <i class="bi bi-arrow-left me-1"></i> Back to preview
             </a>
@@ -414,14 +423,15 @@
             <button type="submit" name="action" value="draft" formnovalidate class="btn btn-outline-secondary px-3 btn-sm fw-medium">
                 <i class="bi bi-file-earmark me-1"></i> Save as draft
             </button>
+            @php $envLabel = $business->isProductionActive() ? 'Production' : 'Sandbox'; @endphp
             <button type="button" id="validateDraftBtn" class="btn btn-outline-primary px-3 btn-sm fw-medium">
-                <i class="bi bi-shield-check me-1"></i> Validate with FBR
+                <i class="bi bi-shield-check me-1"></i> Validate ({{ $envLabel }})
             </button>
             <a href="{{ route('tenant.invoices.print', $invoice->uuid) }}" target="_blank" class="btn btn-outline-secondary px-3 btn-sm fw-medium">
                 <i class="bi bi-file-earmark-pdf me-1"></i> Download PDF
             </a>
-            <button type="submit" name="submit_to_fbr" value="1" class="btn btn-primary px-4 btn-sm fw-semibold shadow-sm" style="background-color: #2563EB; border-color: #2563EB;">
-                <i class="bi bi-send-fill me-1"></i> Submit to FBR
+            <button type="submit" name="submit_to_fbr" value="1" class="btn btn-primary px-4 btn-sm fw-semibold shadow-sm" style="background-color: #1E50FF; border-color: #1E50FF;">
+                <i class="bi bi-send-fill me-1"></i> Submit to FBR ({{ $envLabel }})
             </button>
         </div>
     </form>
@@ -1075,7 +1085,9 @@ document.addEventListener('DOMContentLoaded', function () {
         validateDraftBtn.addEventListener('click', function () {
             const form = document.getElementById('invoiceForm');
             const formData = new FormData(form);
+            formData.delete('_method');
 
+            const originalValidateLabel = validateDraftBtn.innerHTML;
             validateDraftBtn.disabled = true;
             validateDraftBtn.innerHTML = '<span class="spinner-border spinner-border-sm me-1"></span> Validating...';
             alertBox.style.display = 'none';
@@ -1091,7 +1103,7 @@ document.addEventListener('DOMContentLoaded', function () {
             .then(res => res.json().then(data => ({ status: res.status, body: data })))
             .then(res => {
                 validateDraftBtn.disabled = false;
-                validateDraftBtn.innerHTML = '<i class="bi bi-shield-check me-1"></i> Validate with FBR';
+                validateDraftBtn.innerHTML = originalValidateLabel;
                 alertBox.style.display = 'block';
 
                 if (res.status === 200 && res.body.valid) {
@@ -1107,7 +1119,7 @@ document.addEventListener('DOMContentLoaded', function () {
             })
             .catch(() => {
                 validateDraftBtn.disabled = false;
-                validateDraftBtn.innerHTML = '<i class="bi bi-shield-check me-1"></i> Validate with FBR';
+                validateDraftBtn.innerHTML = originalValidateLabel;
                 alertBox.style.display = 'block';
                 alertBox.className = 'alert alert-danger py-2 px-3 small rounded-3';
                 alertBox.innerHTML = '<i class="bi bi-exclamation-triangle-fill me-1"></i> Network error occurred while validating.';

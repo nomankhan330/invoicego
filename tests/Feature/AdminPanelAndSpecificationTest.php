@@ -462,4 +462,122 @@ class AdminPanelAndSpecificationTest extends TestCase
         $loginRes->assertRedirect(route('tenant.dashboard'));
         $this->actingAs($owner)->get(route('tenant.dashboard'))->assertStatus(200);
     }
+
+    public function test_invoice_create_validate_and_submit_strictly_follow_active_environment(): void
+    {
+        config(['services.fbr.use_simulator' => false]);
+
+        $this->business->update([
+            'current_environment' => 'sandbox',
+            'production_submissions_enabled' => false,
+            'sandbox_token' => 'sb-token-123',
+            'production_token' => 'prod-token-999',
+        ]);
+
+        // 1. Sandbox mode shows SANDBOX badge and buttons on /invoices/create
+        $createSb = $this->actingAs($this->regularUser)
+            ->withSession(['active_business_id' => $this->business->id])
+            ->get(route('tenant.invoices.create'));
+
+        $createSb->assertStatus(200);
+        $createSb->assertSee('●</span> SANDBOX', false);
+        $createSb->assertDontSee('●</span> PRODUCTION', false);
+        $createSb->assertSee('Validate (Sandbox)');
+        $createSb->assertSee('Submit to FBR (Sandbox)');
+
+        // 2. Validate & Submit in Sandbox hit sandbox endpoints with sandbox token
+        \Illuminate\Support\Facades\Http::fake([
+            'https://gw.fbr.gov.pk/di_data/v1/di/validateinvoicedata_sb' => \Illuminate\Support\Facades\Http::response([
+                'validationResponse' => ['statusCode' => '00', 'status' => 'Valid', 'error' => '', 'invoiceStatuses' => [['itemSNo' => '1', 'statusCode' => '00', 'status' => 'Valid']]],
+            ], 200),
+            'https://gw.fbr.gov.pk/di_data/v1/di/postinvoicedata_sb' => \Illuminate\Support\Facades\Http::response([
+                'invoiceNumber' => 'SB-FBR-10001',
+                'validationResponse' => ['statusCode' => '00', 'status' => 'Valid', 'error' => ''],
+            ], 200),
+            'https://gw.fbr.gov.pk/di_data/v1/di/validateinvoicedata' => \Illuminate\Support\Facades\Http::response([
+                'validationResponse' => ['statusCode' => '00', 'status' => 'Valid', 'error' => ''],
+            ], 200),
+            'https://gw.fbr.gov.pk/di_data/v1/di/postinvoicedata' => \Illuminate\Support\Facades\Http::response([
+                'invoiceNumber' => 'PROD-FBR-20002',
+                'validationResponse' => ['statusCode' => '00', 'status' => 'Valid', 'error' => ''],
+            ], 200),
+        ]);
+
+        $formPayload = [
+            'invoice_type' => 'Sale Invoice',
+            'invoice_date' => now('Asia/Karachi')->format('Y-m-d'),
+            'buyer_name' => 'Env Test Buyer',
+            'buyer_ntn_cnic' => '7654321',
+            'buyer_province' => 'Punjab',
+            'buyer_address' => 'Lahore',
+            'buyer_type' => 'registered',
+            'items' => [[
+                'hs_code' => '0101.2100',
+                'product_description' => 'Test Product',
+                'uom' => 'NOS',
+                'quantity' => 1,
+                'unit_price' => 1000,
+                'tax_rate' => '18%',
+            ]],
+        ];
+
+        $valSb = $this->actingAs($this->regularUser)
+            ->withSession(['active_business_id' => $this->business->id])
+            ->postJson(route('tenant.invoices.validate-draft'), $formPayload);
+
+        $valSb->assertStatus(200)
+            ->assertJson(['valid' => true, 'environment' => 'sandbox']);
+
+        $subSb = $this->actingAs($this->regularUser)
+            ->withSession(['active_business_id' => $this->business->id])
+            ->post(route('tenant.invoices.store'), array_merge($formPayload, ['submit_to_fbr' => '1']));
+
+        $subSb->assertRedirect();
+        $this->assertDatabaseHas('invoices', [
+            'business_id' => $this->business->id,
+            'environment' => 'sandbox',
+            'fbr_invoice_number' => 'SB-FBR-10001',
+            'status' => 'accepted',
+        ]);
+
+        \Illuminate\Support\Facades\Http::assertSent(fn ($req) => $req->url() === 'https://gw.fbr.gov.pk/di_data/v1/di/validateinvoicedata_sb' && $req->hasHeader('Authorization', 'Bearer sb-token-123') && isset($req['scenarioId']));
+        \Illuminate\Support\Facades\Http::assertSent(fn ($req) => $req->url() === 'https://gw.fbr.gov.pk/di_data/v1/di/postinvoicedata_sb' && $req->hasHeader('Authorization', 'Bearer sb-token-123'));
+
+        // 3. Switch to Production -> UI shows PRODUCTION & Validate/Submit hit production endpoints without scenarioId
+        $this->business->update([
+            'current_environment' => 'production',
+            'production_submissions_enabled' => true,
+        ]);
+
+        $createProd = $this->actingAs($this->regularUser)
+            ->withSession(['active_business_id' => $this->business->id])
+            ->get(route('tenant.invoices.create'));
+
+        $createProd->assertStatus(200);
+        $createProd->assertSee('●</span> PRODUCTION', false);
+        $createProd->assertSee('Validate (Production)');
+        $createProd->assertSee('Submit to FBR (Production)');
+
+        $valProd = $this->actingAs($this->regularUser)
+            ->withSession(['active_business_id' => $this->business->id])
+            ->postJson(route('tenant.invoices.validate-draft'), $formPayload);
+
+        $valProd->assertStatus(200)
+            ->assertJson(['valid' => true, 'environment' => 'production']);
+
+        $subProd = $this->actingAs($this->regularUser)
+            ->withSession(['active_business_id' => $this->business->id])
+            ->post(route('tenant.invoices.store'), array_merge($formPayload, ['submit_to_fbr' => '1']));
+
+        $subProd->assertRedirect();
+        $this->assertDatabaseHas('invoices', [
+            'business_id' => $this->business->id,
+            'environment' => 'production',
+            'fbr_invoice_number' => 'PROD-FBR-20002',
+            'status' => 'accepted',
+        ]);
+
+        \Illuminate\Support\Facades\Http::assertSent(fn ($req) => $req->url() === 'https://gw.fbr.gov.pk/di_data/v1/di/validateinvoicedata' && $req->hasHeader('Authorization', 'Bearer prod-token-999') && !isset($req['scenarioId']));
+        \Illuminate\Support\Facades\Http::assertSent(fn ($req) => $req->url() === 'https://gw.fbr.gov.pk/di_data/v1/di/postinvoicedata' && $req->hasHeader('Authorization', 'Bearer prod-token-999') && !isset($req['scenarioId']));
+    }
 }

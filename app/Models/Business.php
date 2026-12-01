@@ -88,6 +88,23 @@ class Business extends Model
         return $this->status === 'suspended';
     }
 
+    /**
+     * Single source of truth for the business's active FBR environment.
+     * Production is only active when both current_environment is 'production'
+     * AND production_submissions_enabled is true; otherwise always 'sandbox'.
+     */
+    public function getEffectiveEnvironment(): string
+    {
+        return (($this->current_environment ?? 'sandbox') === 'production' && $this->production_submissions_enabled)
+            ? 'production'
+            : 'sandbox';
+    }
+
+    public function isProductionActive(): bool
+    {
+        return $this->getEffectiveEnvironment() === 'production';
+    }
+
     public function isRejected(): bool
     {
         return $this->status === 'rejected';

@@ -10,6 +10,7 @@ interface FbrIntegrationServiceInterface
 {
     public function submitInvoice(Invoice $invoice): array;
     public function validateWithFbr(Invoice $invoice): array;
+    public function validateDraftWithFbr(Business $business, string $environment, array $payload): array;
     public function verifyConnection(Business $business, string $environment, string $token): array;
     public function validateSandboxPayload(Business $business, string $scenarioCode, array $payload): array;
     public function runSandboxScenario(Business $business, SandboxScenario $scenario, ?array $customPayload = null): array;

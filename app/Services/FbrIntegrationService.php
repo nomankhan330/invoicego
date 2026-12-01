@@ -660,10 +660,126 @@ class FbrIntegrationService implements FbrIntegrationServiceInterface
             ];
         }
 
-        return [
-            'valid' => true,
-            'message' => 'Invoice payload passed all FBR/PRAL pre-validation checks.',
-        ];
+        $payload = $this->buildInvoicePayload($invoice);
+
+        return $this->validateDraftWithFbr($invoice->business, $invoice->environment ?? $invoice->business->getEffectiveEnvironment(), $payload);
+    }
+
+    /**
+     * Validate an invoice payload directly against FBR PRAL in the business's active environment
+     * (Sandbox -> validateinvoicedata_sb, Production -> validateinvoicedata).
+     */
+    public function validateDraftWithFbr(Business $business, string $environment, array $payload): array
+    {
+        $env = ($environment === 'production' && $business->production_submissions_enabled) ? 'production' : 'sandbox';
+        $envLabel = ucfirst($env);
+
+        if ($env === 'production') {
+            $endpoint = $this->resolveProductionValidationUrl($business);
+            $token = trim((string) ($business->production_token ?? ''));
+            unset($payload['scenarioId']);
+        } else {
+            $endpoint = $this->resolveSandboxValidationUrl($business);
+            $token = trim((string) ($business->sandbox_token ?? ''));
+            if (empty($payload['scenarioId'])) {
+                $buyerReg = strtolower((string) ($payload['buyerRegistrationType'] ?? 'unregistered'));
+                $payload['scenarioId'] = $buyerReg === 'registered' ? 'SN001' : 'SN002';
+            }
+            $payload = $this->normalizeSandboxPayload($payload, (string) $payload['scenarioId']);
+        }
+
+        if ($this->useSimulator()) {
+            return [
+                'valid' => true,
+                'environment' => $env,
+                'endpoint' => $endpoint,
+                'message' => "FBR {$envLabel} validation passed (Simulator mode). Ready to submit to {$envLabel}.",
+                'errors' => [],
+            ];
+        }
+
+        if ($token === '') {
+            $err = "FBR {$envLabel} token is not configured. Please add your IRIS {$envLabel} token in FBR Integration settings.";
+
+            return [
+                'valid' => false,
+                'environment' => $env,
+                'endpoint' => $endpoint,
+                'message' => $err,
+                'errors' => [$err],
+            ];
+        }
+
+        try {
+            $response = Http::withToken($token)
+                ->acceptJson()
+                ->asJson()
+                ->timeout(30)
+                ->post($endpoint, $payload);
+
+            $statusCode = $response->status();
+            $rawBody = $response->body();
+            $json = $response->json();
+
+            $parsed = $this->parseFbrResponse($statusCode, is_array($json) ? $json : null, $rawBody);
+
+            $this->logSubmission(
+                null,
+                $endpoint,
+                $payload,
+                $parsed['raw'],
+                $statusCode,
+                $parsed['valid'] ? 'success' : 'rejected',
+                $parsed['valid'] ? null : implode('; ', $parsed['errors']),
+                $business->id,
+                $payload['scenarioId'] ?? null,
+                $env
+            );
+
+            if ($parsed['valid']) {
+                return [
+                    'valid' => true,
+                    'environment' => $env,
+                    'endpoint' => $endpoint,
+                    'http_status' => $statusCode,
+                    'message' => "FBR {$envLabel} validation passed (HTTP {$statusCode}, Status: {$parsed['status']}). Ready to submit to {$envLabel}.",
+                    'errors' => [],
+                ];
+            }
+
+            $errors = !empty($parsed['errors'])
+                ? $parsed['errors']
+                : ["FBR {$envLabel} rejected the invoice payload (HTTP {$statusCode})."];
+
+            return [
+                'valid' => false,
+                'environment' => $env,
+                'endpoint' => $endpoint,
+                'http_status' => $statusCode,
+                'message' => "FBR {$envLabel} validation failed (HTTP {$statusCode}).",
+                'errors' => $errors,
+            ];
+        } catch (ConnectionException $e) {
+            $err = "Connection timeout contacting FBR {$envLabel} ({$endpoint}): " . $e->getMessage();
+
+            return [
+                'valid' => false,
+                'environment' => $env,
+                'endpoint' => $endpoint,
+                'message' => $err,
+                'errors' => [$err],
+            ];
+        } catch (\Throwable $e) {
+            $err = "Unexpected FBR {$envLabel} validation error: " . $e->getMessage();
+
+            return [
+                'valid' => false,
+                'environment' => $env,
+                'endpoint' => $endpoint,
+                'message' => $err,
+                'errors' => [$err],
+            ];
+        }
     }
 
     public function runSandboxScenario(Business $business, SandboxScenario $scenario, ?array $customPayload = null): array
@@ -1064,13 +1180,13 @@ class FbrIntegrationService implements FbrIntegrationServiceInterface
                 'fixedNotifiedValueOrRetailPrice' => (float) ($item->fixed_notified_value ?? 0),
                 'salesTaxApplicable' => (float) $item->sales_tax_amount,
                 'salesTaxWithheldAtSource' => (float) ($item->st_withheld_amount ?? 0),
-                'extraTax' => ($item->extra_tax ?? 0) > 0 ? (float) $item->extra_tax : '',
+                'extraTax' => ((float) ($item->extra_tax_amount ?? 0)) > 0 ? (float) $item->extra_tax_amount : '',
                 'furtherTax' => (float) ($item->further_tax_amount ?? 0),
                 'sroScheduleNo' => (string) ($item->sro_schedule_no ?? ''),
-                'fedPayable' => (float) ($item->fed_payable ?? 0),
+                'fedPayable' => (float) ($item->fed_payable_amount ?? 0),
                 'discount' => (float) ($item->discount_amount ?? 0),
                 'saleType' => (string) ($item->sale_type ?: 'Goods at standard rate (default)'),
-                'sroItemSerialNo' => (string) ($item->sro_item_serial_no ?? ''),
+                'sroItemSerialNo' => (string) ($item->sro_item_serial ?? ''),
             ];
         }
 
@@ -1141,7 +1257,8 @@ class FbrIntegrationService implements FbrIntegrationServiceInterface
         string $outcome,
         ?string $errorMessage,
         ?int $businessId = null,
-        ?string $scenarioCode = null
+        ?string $scenarioCode = null,
+        ?string $environment = null
     ): void {
         $resolvedScenarioCode = $scenarioCode ?: ($requestPayload['scenarioId'] ?? null);
 
@@ -1149,7 +1266,7 @@ class FbrIntegrationService implements FbrIntegrationServiceInterface
             'business_id' => $businessId ?? $invoice?->business_id,
             'invoice_id' => $invoice?->id,
             'scenario_code' => $resolvedScenarioCode,
-            'environment' => $invoice?->environment ?? 'sandbox',
+            'environment' => $environment ?? $invoice?->environment ?? 'sandbox',
             'endpoint' => $endpoint,
             'request_payload' => $requestPayload,
             'response_payload' => $responsePayload,

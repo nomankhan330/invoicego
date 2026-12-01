@@ -41,7 +41,7 @@ class InvoiceService implements InvoiceServiceInterface
             $buyerType = $data['buyer_type'] ?? ($customer ? ($customer->isRegistered() ? 'registered' : 'unregistered') : 'unregistered');
             $isUnregistered = ($buyerType === 'unregistered');
 
-            $environment = $data['environment'] ?? $business->current_environment ?? 'sandbox';
+            $environment = $data['environment'] ?? $business->getEffectiveEnvironment();
 
             // Auto-generate invoice number if not provided
             $invoiceNumber = $data['invoice_number'] ?? ('INV-' . date('Ym') . '-' . sprintf('%04d', $business->invoices()->count() + 1));
@@ -124,6 +124,7 @@ class InvoiceService implements InvoiceServiceInterface
                 'buyer_address' => $data['buyer_address'] ?? $invoice->buyer_address,
                 'buyer_type' => $buyerType,
                 'invoice_type' => $data['invoice_type'] ?? $invoice->invoice_type,
+                'environment' => $data['environment'] ?? $invoice->environment,
                 'invoice_date' => $data['invoice_date'] ?? $invoice->invoice_date,
                 'invoice_time' => $data['invoice_time'] ?? $invoice->invoice_time,
                 'payment_mode' => $data['payment_mode'] ?? $invoice->payment_mode,

@@ -440,10 +440,14 @@ class InvoiceController extends Controller
             }
         }
 
+        // Always bind the invoice to the business's active effective environment (sandbox vs production)
+        $validated['environment'] = $business->getEffectiveEnvironment();
+
         $invoice = $this->invoiceService->createInvoice($validated, $business, Auth::id());
 
-        ActivityLog::record('invoice_created', "Invoice {$invoice->invoice_number} created as {$invoice->status} (Total: Rs " . number_format($invoice->total_invoice_value, 2) . ").", [
+        ActivityLog::record('invoice_created', "Invoice {$invoice->invoice_number} created as {$invoice->status} in " . strtoupper($invoice->environment) . " (Total: Rs " . number_format($invoice->total_invoice_value, 2) . ").", [
             'invoice_number' => $invoice->invoice_number,
+            'environment' => $invoice->environment,
             'status' => $invoice->status,
             'buyer_name' => $invoice->buyer_name,
             'total' => $invoice->total_invoice_value,
@@ -451,21 +455,24 @@ class InvoiceController extends Controller
 
         // Check if user clicked "Submit to FBR immediately"
         if ($request->has('submit_to_fbr') || $request->input('action') === 'submit') {
+            $envLabel = ucfirst($invoice->environment);
             $fbrResult = $this->fbrService->submitInvoice($invoice);
             if ($fbrResult['success']) {
-                ActivityLog::record('fbr_submission', "Invoice {$invoice->invoice_number} successfully submitted to FBR (FBR #: {$fbrResult['fbr_invoice_number']}).", [
+                ActivityLog::record('fbr_submission', "Invoice {$invoice->invoice_number} successfully submitted to FBR {$envLabel} (FBR #: {$fbrResult['fbr_invoice_number']}).", [
                     'invoice_number' => $invoice->invoice_number,
+                    'environment' => $invoice->environment,
                     'fbr_invoice_number' => $fbrResult['fbr_invoice_number'],
                 ], $business->id);
                 return redirect()->route('tenant.invoices.show', $invoice->uuid)
-                    ->with('success', "Invoice accepted by FBR! FBR Invoice Number: {$fbrResult['fbr_invoice_number']}");
+                    ->with('success', "Invoice accepted by FBR {$envLabel}! FBR Invoice Number: {$fbrResult['fbr_invoice_number']}");
             } else {
-                ActivityLog::record('fbr_failure', "Invoice {$invoice->invoice_number} FBR submission failed.", [
+                ActivityLog::record('fbr_failure', "Invoice {$invoice->invoice_number} FBR {$envLabel} submission failed.", [
                     'invoice_number' => $invoice->invoice_number,
+                    'environment' => $invoice->environment,
                     'errors' => $fbrResult['errors'] ?? [],
                 ], $business->id);
                 return redirect()->route('tenant.invoices.show', $invoice->uuid)
-                    ->with('error', "FBR Submission failed: " . implode('; ', $fbrResult['errors'] ?? []));
+                    ->with('error', "FBR {$envLabel} submission failed: " . implode('; ', $fbrResult['errors'] ?? []));
             }
         }
 
@@ -476,21 +483,52 @@ class InvoiceController extends Controller
     public function validateDraft(Request $request)
     {
         $business = $this->tenantService->getActiveBusiness();
+        $activeEnv = $business->getEffectiveEnvironment();
+
+        $typeMap = [
+            'Sale Invoice' => 'standard',
+            'Credit Note' => 'credit_note',
+            'Debit Note' => 'debit_note',
+            'STWH (Sales Tax Withheld)' => 'stwh',
+        ];
+        if (isset($typeMap[$request->input('invoice_type')])) {
+            $request->merge(['invoice_type' => $typeMap[$request->input('invoice_type')]]);
+        }
+        if ($request->filled('buyer_type')) {
+            $request->merge(['buyer_type' => strtolower((string) $request->input('buyer_type'))]);
+        }
 
         $validated = $request->validate([
+            'customer_id' => ['nullable'],
             'buyer_name' => ['required', 'string'],
             'buyer_ntn_cnic' => ['nullable', 'string'],
             'buyer_province' => ['required', 'string'],
+            'supplier_province' => ['nullable', 'string'],
             'buyer_address' => ['required', 'string'],
             'buyer_type' => ['required', 'in:registered,unregistered'],
+            'invoice_type' => ['nullable', 'string'],
             'invoice_date' => ['required', 'date'],
+            'reference_invoice_no' => ['nullable', 'string'],
             'items' => ['required', 'array', 'min:1'],
+            'items.*.sale_type' => ['nullable', 'string'],
             'items.*.hs_code' => ['required', 'string'],
             'items.*.product_description' => ['required', 'string'],
             'items.*.quantity' => ['required', 'numeric', 'min:0.001'],
             'items.*.uom' => ['required', 'string'],
             'items.*.unit_price' => ['required', 'numeric', 'min:0'],
             'items.*.tax_rate' => ['required'],
+            'items.*.fixed_notified_value' => ['nullable', 'numeric', 'min:0'],
+            'items.*.retail_price' => ['nullable', 'numeric', 'min:0'],
+            'items.*.sales_tax_amount' => ['nullable', 'numeric', 'min:0'],
+            'items.*.further_tax_amount' => ['nullable', 'numeric', 'min:0'],
+            'items.*.further_tax_rate' => ['nullable', 'numeric', 'min:0'],
+            'items.*.cancel_further_tax' => ['nullable'],
+            'items.*.extra_tax_amount' => ['nullable', 'numeric', 'min:0'],
+            'items.*.fed_payable_amount' => ['nullable', 'numeric', 'min:0'],
+            'items.*.st_withheld_amount' => ['nullable', 'numeric', 'min:0'],
+            'items.*.discount_amount' => ['nullable', 'numeric', 'min:0'],
+            'items.*.sro_schedule_no' => ['nullable', 'string'],
+            'items.*.sro_item_serial' => ['nullable', 'string'],
         ]);
 
         $errors = [];
@@ -541,14 +579,89 @@ class InvoiceController extends Controller
         if (!empty($errors)) {
             return response()->json([
                 'valid' => false,
+                'environment' => $activeEnv,
                 'errors' => $errors,
             ], 422);
         }
 
+        // Build official FBR DI API v1.12 payload and validate against the business's active environment
+        $invoiceTypeMap = [
+            'standard' => 'Sale Invoice',
+            'sale' => 'Sale Invoice',
+            'debit_note' => 'Debit Note',
+            'credit_note' => 'Credit Note',
+        ];
+        $fbrInvoiceType = $invoiceTypeMap[strtolower((string) ($validated['invoice_type'] ?? 'standard'))] ?? 'Sale Invoice';
+        $isUnregistered = strtolower($validated['buyer_type']) === 'unregistered';
+        $buyerRegType = $isUnregistered ? 'Unregistered' : 'Registered';
+
+        $uomMap = [
+            'NOS' => 'Numbers, pieces, units',
+            'PCS' => 'Numbers, pieces, units',
+            'UNIT' => 'Numbers, pieces, units',
+        ];
+
+        $fbrItems = [];
+        foreach ($validated['items'] as $rawItem) {
+            $taxRateStr = (string) ($rawItem['tax_rate'] ?? '18%');
+            $taxNum = 0.0;
+            if (preg_match('/^([0-9]+(?:\.[0-9]+)?)\s*%/i', $taxRateStr, $m)) {
+                $taxNum = (float) $m[1];
+            } elseif (is_numeric($taxRateStr)) {
+                $taxNum = (float) $taxRateStr;
+            }
+            $rawItem['tax_rate'] = $taxNum;
+
+            $calc = $this->validator->calculateItemTotals($rawItem, $isUnregistered);
+            $rateFormatted = rtrim(rtrim(number_format($calc['tax_rate'], 2, '.', ''), '0'), '.') . '%';
+            $rawUom = trim((string) ($rawItem['uom'] ?? 'Numbers, pieces, units'));
+            $fbrUom = $uomMap[strtoupper($rawUom)] ?? $rawUom;
+
+            $fbrItems[] = [
+                'hsCode' => (string) $rawItem['hs_code'],
+                'productDescription' => (string) $rawItem['product_description'],
+                'rate' => $rateFormatted,
+                'uoM' => $fbrUom,
+                'quantity' => (float) $calc['quantity'],
+                'totalValues' => (float) $calc['total_value_incl_tax'],
+                'valueSalesExcludingST' => (float) $calc['value_excl_tax'],
+                'fixedNotifiedValueOrRetailPrice' => (float) ($calc['fixed_notified_value'] ?? 0),
+                'salesTaxApplicable' => (float) $calc['sales_tax_amount'],
+                'salesTaxWithheldAtSource' => (float) $calc['st_withheld_amount'],
+                'extraTax' => $calc['extra_tax_amount'] > 0 ? (float) $calc['extra_tax_amount'] : '',
+                'furtherTax' => (float) $calc['further_tax_amount'],
+                'sroScheduleNo' => (string) ($rawItem['sro_schedule_no'] ?? ''),
+                'fedPayable' => (float) $calc['fed_payable_amount'],
+                'discount' => (float) $calc['discount_amount'],
+                'saleType' => (string) (($rawItem['sale_type'] ?? '') !== '' ? $rawItem['sale_type'] : 'Goods at standard rate (default)'),
+                'sroItemSerialNo' => (string) ($rawItem['sro_item_serial'] ?? ''),
+            ];
+        }
+
+        $fbrPayload = [
+            'invoiceType' => $fbrInvoiceType,
+            'invoiceDate' => Carbon::parse($validated['invoice_date'])->format('Y-m-d'),
+            'sellerNTNCNIC' => (string) $business->ntn_cnic,
+            'sellerBusinessName' => (string) $business->name,
+            'sellerProvince' => (string) (($validated['supplier_province'] ?? '') !== '' ? $validated['supplier_province'] : ($request->input('province') ?: $business->province)),
+            'sellerAddress' => (string) $business->address,
+            'buyerNTNCNIC' => (string) ($validated['buyer_ntn_cnic'] ?? ''),
+            'buyerBusinessName' => (string) $validated['buyer_name'],
+            'buyerProvince' => (string) $validated['buyer_province'],
+            'buyerAddress' => (string) $validated['buyer_address'],
+            'buyerRegistrationType' => $buyerRegType,
+            'invoiceRefNo' => (string) ($validated['reference_invoice_no'] ?? ''),
+            'items' => $fbrItems,
+        ];
+
+        $fbrCheck = $this->fbrService->validateDraftWithFbr($business, $activeEnv, $fbrPayload);
+
         return response()->json([
-            'valid' => true,
-            'message' => 'All FBR DI API v1.12 pre-submission validation checks passed! Ready to submit.',
-        ]);
+            'valid' => (bool) ($fbrCheck['valid'] ?? false),
+            'environment' => $activeEnv,
+            'message' => $fbrCheck['message'] ?? '',
+            'errors' => $fbrCheck['errors'] ?? [],
+        ], !empty($fbrCheck['valid']) ? 200 : 422);
     }
 
     public function verifyBuyer(Request $request)
@@ -791,21 +904,80 @@ class InvoiceController extends Controller
             }
         }
 
-        $this->invoiceService->updateInvoice($invoice, $validated);
+        $validated['environment'] = $business->getEffectiveEnvironment();
+
+        $invoice = $this->invoiceService->updateInvoice($invoice, $validated);
 
         if ($request->has('submit_to_fbr') || $request->input('action') === 'submit') {
+            $envLabel = ucfirst($invoice->environment);
             $fbrResult = $this->fbrService->submitInvoice($invoice);
             if ($fbrResult['success']) {
                 return redirect()->route('tenant.invoices.show', $invoice->uuid)
-                    ->with('success', "Invoice updated and accepted by FBR! FBR Invoice Number: {$fbrResult['fbr_invoice_number']}");
+                    ->with('success', "Invoice updated and accepted by FBR {$envLabel}! FBR Invoice Number: {$fbrResult['fbr_invoice_number']}");
             } else {
                 return redirect()->route('tenant.invoices.show', $invoice->uuid)
-                    ->with('error', "FBR Submission failed: " . implode('; ', $fbrResult['errors'] ?? []));
+                    ->with('error', "FBR {$envLabel} submission failed: " . implode('; ', $fbrResult['errors'] ?? []));
             }
         }
 
         return redirect()->route('tenant.invoices.show', $invoice->uuid)
             ->with('success', "Invoice '{$invoice->invoice_number}' updated successfully.");
+    }
+
+    public function submitToFbr(string $uuid)
+    {
+        $business = $this->tenantService->getActiveBusiness();
+        $invoice = $business->invoices()->where('uuid', $uuid)->with(['customer', 'items'])->firstOrFail();
+
+        if ($invoice->isAccepted()) {
+            return redirect()->route('tenant.invoices.show', $invoice->uuid)
+                ->with('info', 'This invoice has already been accepted by FBR.');
+        }
+
+        // Ensure submission uses the business's currently active environment
+        $activeEnv = $business->getEffectiveEnvironment();
+        if ($invoice->environment !== $activeEnv) {
+            $invoice->update(['environment' => $activeEnv]);
+            $invoice->refresh();
+        }
+
+        $envLabel = ucfirst($invoice->environment);
+        $fbrResult = $this->fbrService->submitInvoice($invoice);
+
+        if ($fbrResult['success']) {
+            ActivityLog::record('fbr_submission', "Invoice {$invoice->invoice_number} submitted to FBR {$envLabel} (FBR #: {$fbrResult['fbr_invoice_number']}).", [
+                'invoice_number' => $invoice->invoice_number,
+                'environment' => $invoice->environment,
+                'fbr_invoice_number' => $fbrResult['fbr_invoice_number'],
+            ], $business->id);
+
+            return redirect()->route('tenant.invoices.show', $invoice->uuid)
+                ->with('success', "Invoice accepted by FBR {$envLabel}! FBR Invoice Number: {$fbrResult['fbr_invoice_number']}");
+        }
+
+        ActivityLog::record('fbr_failure', "Invoice {$invoice->invoice_number} FBR {$envLabel} submission failed.", [
+            'invoice_number' => $invoice->invoice_number,
+            'environment' => $invoice->environment,
+            'errors' => $fbrResult['errors'] ?? [],
+        ], $business->id);
+
+        return redirect()->route('tenant.invoices.show', $invoice->uuid)
+            ->with('error', "FBR {$envLabel} submission failed: " . implode('; ', $fbrResult['errors'] ?? []));
+    }
+
+    public function reconcile(string $uuid)
+    {
+        $business = $this->tenantService->getActiveBusiness();
+        $invoice = $business->invoices()->where('uuid', $uuid)->firstOrFail();
+
+        $res = $this->fbrService->reconcileInvoice($invoice);
+        if (!empty($res['success'])) {
+            return redirect()->route('tenant.invoices.show', $invoice->uuid)
+                ->with('success', "Invoice reconciled with FBR! FBR Invoice Number: {$res['fbr_invoice_number']}");
+        }
+
+        return redirect()->route('tenant.invoices.show', $invoice->uuid)
+            ->with('error', $res['message'] ?? 'Unable to reconcile invoice.');
     }
 
     public function destroy(string $uuid)
@@ -982,7 +1154,7 @@ class InvoiceController extends Controller
                 'payment_mode' => $invData['payment_mode'],
                 'reference_invoice_no' => $invData['ref'],
                 'invoice_type' => $invData['type'] ?: 'standard',
-                'environment' => $business->current_environment ?? 'sandbox',
+                'environment' => $business->getEffectiveEnvironment(),
                 'items' => $invData['items'],
             ];
 
