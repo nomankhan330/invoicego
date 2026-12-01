@@ -112,6 +112,7 @@ class ScreensRenderingTest extends TestCase
         // Sidebar
         $response->assertSee('OC1');
         $response->assertSee('Sandbox only');
+        $response->assertDontSee('+ Add another business');
         $response->assertSee('WORKSPACE');
         $response->assertSee('HS / PCT codes');
         $response->assertSee('Sandbox scenarios');
@@ -127,6 +128,7 @@ class ScreensRenderingTest extends TestCase
         $response->assertSee('PENDING SUBMISSION');
         $response->assertSee('NEED RECONCILIATION');
         $response->assertSee('SCENARIOS PASSED');
+        $response->assertDontSee('Remaining: SN003');
 
         // Middle Row
         $response->assertSee('Production sales (accepted invoices)');

@@ -50,8 +50,8 @@
                     @endif
                 </div>
 
-                <div class="mt-2 pt-2 border-top">
-                    @if ($userBusinesses->count() > 1)
+                @if ($userBusinesses->count() > 1)
+                    <div class="mt-2 pt-2 border-top">
                         <div class="dropdown">
                             <a class="text-decoration-none text-muted small dropdown-toggle d-block" href="#" role="button" data-bs-toggle="dropdown">
                                 <i class="bi bi-arrow-left-right me-1"></i> Switch business ({{ $userBusinesses->count() }})
@@ -68,20 +68,10 @@
                                         </form>
                                     </li>
                                 @endforeach
-                                <li><hr class="dropdown-divider my-1"></li>
-                                <li>
-                                    <a class="dropdown-item text-primary" href="{{ route('register') }}">
-                                        <i class="bi bi-plus-circle me-1"></i> + Add another business
-                                    </a>
-                                </li>
                             </ul>
                         </div>
-                    @else
-                        <a href="{{ route('register') }}" class="text-decoration-none small text-muted d-block" style="font-size: 11.5px;">
-                            + Add another business
-                        </a>
-                    @endif
-                </div>
+                    </div>
+                @endif
             </div>
 
             <!-- WORKSPACE Section -->

@@ -406,11 +406,7 @@
                     </div>
                 </div>
                 <div>
-                    <div class="dash-kpi-value text-primary">{{ $metrics['scenarios_passed_count'] ?? 0 }}/{{ $metrics['scenarios_total_count'] ?? 3 }}</div>
-                    <div class="progress mt-2" style="height: 5px; background: #E2E8F0; border-radius: 999px;">
-                        <div class="progress-bar" style="width: {{ max(4, $scenPct) }}%; background: #1E50FF; border-radius: 999px;"></div>
-                    </div>
-                    <div class="dash-kpi-subtext">Remaining: {{ implode(', ', $metrics['scenarios_remaining'] ?? ['SN003', 'SN004', 'SN011']) }}</div>
+                    <div class="dash-kpi-value text-primary">{{ $metrics['scenarios_passed_count'] ?? 0 }}</div>
                 </div>
             </div>
         </div>

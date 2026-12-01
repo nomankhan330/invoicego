@@ -357,12 +357,6 @@
                         <option value="unregistered" {{ old('buyer_type', 'unregistered') === 'unregistered' ? 'selected' : '' }}>Unregistered</option>
                     </select>
                     <div id="buyerTypeErrorBanner" class="alert alert-danger py-1 px-2 mt-1 small" style="display: none; font-size: 11.5px; line-height: 1.3;"></div>
-                    <div class="d-flex align-items-center justify-content-between mt-1">
-                        <a href="javascript:void(0)" id="verifyBuyerBtn" class="text-primary small text-decoration-none fw-semibold" style="font-size: 11px;">
-                            <i class="bi bi-arrow-repeat me-1"></i> Verify registration with FBR
-                        </a>
-                        <span id="buyerVerificationBadge" class="small" style="font-size: 11px; display: none;"></span>
-                    </div>
                 </div>
 
                 <div class="col-md-9">
