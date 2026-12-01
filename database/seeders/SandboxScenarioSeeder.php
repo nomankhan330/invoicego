@@ -486,7 +486,7 @@ class SandboxScenarioSeeder extends Seeder
                 'description' => 'Sale Of Petroleum Products. Sale Type: Petroleum Products | Rate: 1.43% (SRO: 1450(I)/2021) | Buyer: Unregistered.',
                 'sample_payload' => [
                     'invoiceType' => 'Sale Invoice',
-                    'invoiceDate' => '2025-05-15',
+                    'invoiceDate' => '2026-05-15',
                     'sellerNTNCNIC' => '8885801',
                     'sellerBusinessName' => 'Company 8',
                     'sellerProvince' => 'Sindh',
@@ -495,7 +495,7 @@ class SandboxScenarioSeeder extends Seeder
                     'buyerBusinessName' => 'FERTILIZER MANUFAC IRS NEW',
                     'buyerProvince' => 'Sindh',
                     'buyerAddress' => 'Karachi',
-                    'invoiceRefNo' => 'SI-20250515-001',
+                    'invoiceRefNo' => 'SI-20260515-001',
                     'scenarioId' => 'SN012',
                     'buyerRegistrationType' => 'Unregistered',
                     'items' => [
@@ -517,8 +517,7 @@ class SandboxScenarioSeeder extends Seeder
                             'discount' => 0,
                             'saleType' => 'Petroleum Products',
                             'sroItemSerialNo' => '4',
-                            'petroleumLevyOn' => 'Sale',
-                            'petroleumLevy' => 10,
+                            'petroleumLevyOn' => 'Direct Sale',
                         ],
                     ],
                 ],

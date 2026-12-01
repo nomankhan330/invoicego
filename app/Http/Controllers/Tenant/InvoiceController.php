@@ -8,6 +8,7 @@ use App\Models\Customer;
 use App\Models\HsCode;
 use App\Models\Invoice;
 use App\Models\Product;
+use App\Services\BulkInvoiceSpreadsheetParser;
 use App\Services\Contracts\FbrIntegrationServiceInterface;
 use App\Services\Contracts\FbrValidationServiceInterface;
 use App\Services\Contracts\InvoiceServiceInterface;
@@ -843,77 +844,89 @@ class InvoiceController extends Controller
         return view('tenant.invoices.bulk', compact('business', 'invoiceQuota'));
     }
 
-    public function downloadSampleTemplate()
+    public function downloadSampleTemplate(Request $request)
     {
-        $headers = [
-            'Content-Type' => 'text/csv',
-            'Content-Disposition' => 'attachment; filename="fbr_invoice_bulk_template.csv"',
-        ];
+        if (strtolower((string) $request->query('format')) === 'csv') {
+            $headers = [
+                'Content-Type' => 'text/csv',
+                'Content-Disposition' => 'attachment; filename="INVOICEGO_BULK_SALE_INVOICE_TEMPLATE.csv"',
+            ];
 
-        return response()->stream(function () {
-            $handle = fopen('php://output', 'w');
-            fputcsv($handle, [
-                'Invoice Reference',
-                'Invoice Date (YYYY-MM-DD)',
-                'Invoice Type (standard/credit_note/debit_note)',
-                'Payment Mode (Cash/Bank/Card)',
-                'Buyer Name',
-                'Buyer NTN or CNIC',
-                'Buyer Province',
-                'Buyer Address',
-                'Buyer Type (registered/unregistered)',
-                'HS Code (e.g. 0101.2100)',
-                'Product Description',
-                'UOM',
-                'Quantity',
-                'Unit Price',
-                'Tax Rate (%)',
-                'Fixed or Retail Price',
-                'Discount',
-            ]);
+            return response()->stream(function () {
+                $handle = fopen('php://output', 'w');
+                fputcsv($handle, [
+                    'Invoice Type',
+                    'Invoice Date (YY.MM.DD)',
+                    'Invoice Time (HH.MM.SS)',
+                    'Payment Mode',
+                    'Buyer NTN / CNIC (13-digit CNIC or NTN)',
+                    'Buyer Name',
+                    'Buyer Province',
+                    'Buyer Type',
+                    'Buyer Address',
+                    'Sale Type',
+                    'HS Code',
+                    'Tax Rate %',
+                    'Product Description',
+                    'UOM',
+                    'Quantity',
+                    'Unit Price',
+                    'Discount',
+                    'Sales Tax',
+                    'FIXED / RETAIL PRICE',
+                    'Extra Tax %',
+                    'Further Tax %',
+                    'SRO Schedule No.',
+                    'SRO Item Serial No.',
+                    'FED Payable',
+                    'ST Withheld',
+                ]);
 
-            fputcsv($handle, [
-                'INV-BULK-001',
-                now('Asia/Karachi')->format('Y-m-d'),
-                'standard',
-                'Cash',
-                'Ali Khan Logistics',
-                '7654321',
-                'Punjab',
-                'Main Boulevard Gulberg III Lahore',
-                'registered',
-                '0101.2100',
-                'Purebred breeding animals',
-                'NOS',
-                '2',
-                '150000',
-                '18%',
-                '0',
-                '0',
-            ]);
+                fputcsv($handle, [
+                    'Sale Invoice',
+                    now('Asia/Karachi')->format('Y-m-d'),
+                    '11:30:00',
+                    'CASH',
+                    '3530212345678',
+                    'ALI',
+                    'PUNJAB',
+                    'Registered',
+                    'LAHORE',
+                    'Goods at Standard Rate (Default)',
+                    '0101.2100',
+                    '15%',
+                    'FERTILIZERS',
+                    'KG',
+                    '600',
+                    '80',
+                    '0',
+                    '0',
+                    '48000',
+                    '0',
+                    '0',
+                    '1007(1)/2005',
+                    '1',
+                    '0',
+                    '0',
+                ]);
 
-            fputcsv($handle, [
-                'INV-BULK-002',
-                now('Asia/Karachi')->format('Y-m-d'),
-                'standard',
-                'Bank Transfer',
-                'Tariq Traders',
-                '3520112345678',
-                'Punjab',
-                'Shop 12 Shah Alam Market Lahore',
-                'unregistered',
-                '8471.3010',
-                'Intel Core i7 Laptop Computer',
-                'NOS',
-                '5',
-                '95000',
-                '18%',
-                '0',
-                '0',
-            ]);
+                fclose($handle);
+            }, 200, $headers);
+        }
 
-            fclose($handle);
-        }, 200, $headers);
+        $templatePath = resource_path('templates/INVOICEGO_BULK_SALE_INVOICE_TEMPLATE.xlsx');
+        if (!file_exists($templatePath)) {
+            abort(404, 'Bulk invoice Excel template file not found.');
+        }
+
+        return response()->download(
+            $templatePath,
+            'INVOICEGO_BULK_SALE_INVOICE_TEMPLATE.xlsx',
+            [
+                'Content-Type' => 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet',
+                'Cache-Control' => 'no-cache, must-revalidate',
+            ]
+        );
     }
 
     public function processBulkUpload(Request $request)
@@ -924,52 +937,21 @@ class InvoiceController extends Controller
 
         $business = $this->tenantService->getActiveBusiness();
         $file = $request->file('csv_file');
-        $path = $file->getRealPath();
+        $extension = strtolower((string) $file->getClientOriginalExtension());
 
-        $rows = [];
-        if (($handle = fopen($path, 'r')) !== false) {
-            $header = fgetcsv($handle, 2000, ',');
-            while (($data = fgetcsv($handle, 2000, ',')) !== false) {
-                if (count($data) >= 11 && !empty(trim($data[0] ?? ''))) {
-                    $rows[] = $data;
-                }
-            }
-            fclose($handle);
+        if (!in_array($extension, ['xlsx', 'csv', 'txt'], true)) {
+            return back()->with('error', 'Unsupported file format. Please upload an Excel (.xlsx) or .csv file using the official InvoiceGO template.');
         }
 
-        if (empty($rows)) {
-            return back()->with('error', 'The uploaded file contains no valid invoice data rows.');
+        try {
+            $parser = app(BulkInvoiceSpreadsheetParser::class);
+            $grouped = $parser->parse($file->getRealPath(), $file->getClientOriginalName());
+        } catch (\Throwable $e) {
+            return back()->with('error', 'Unable to parse spreadsheet: ' . $e->getMessage());
         }
 
-        // Group rows by Invoice Reference
-        $grouped = [];
-        foreach ($rows as $row) {
-            $ref = trim($row[0] ?? '');
-            if (!isset($grouped[$ref])) {
-                $grouped[$ref] = [
-                    'ref' => $ref,
-                    'date' => trim($row[1] ?? now('Asia/Karachi')->format('Y-m-d')),
-                    'type' => trim($row[2] ?? 'standard'),
-                    'payment_mode' => trim($row[3] ?? 'Cash'),
-                    'buyer_name' => trim($row[4] ?? 'Bulk Buyer'),
-                    'buyer_ntn' => trim($row[5] ?? ''),
-                    'buyer_province' => trim($row[6] ?? 'Punjab'),
-                    'buyer_address' => trim($row[7] ?? 'Pakistan'),
-                    'buyer_type' => strtolower(trim($row[8] ?? 'unregistered')),
-                    'items' => [],
-                ];
-            }
-
-            $grouped[$ref]['items'][] = [
-                'hs_code' => trim($row[9] ?? '0101.2100'),
-                'product_description' => trim($row[10] ?? 'Bulk Item'),
-                'uom' => trim($row[11] ?? 'NOS'),
-                'quantity' => (float) (trim($row[12] ?? 1) ?: 1),
-                'unit_price' => (float) (trim($row[13] ?? 0) ?: 0),
-                'tax_rate' => trim($row[14] ?? '18%'),
-                'retail_price' => (float) (trim($row[15] ?? 0) ?: 0),
-                'discount_amount' => (float) (trim($row[16] ?? 0) ?: 0),
-            ];
+        if (empty($grouped)) {
+            return back()->with('error', 'The uploaded file contains no valid invoice data rows. Please use the official InvoiceGO Excel template.');
         }
 
         $quota = $business->getInvoiceQuotaSummary();
@@ -996,34 +978,13 @@ class InvoiceController extends Controller
                 'buyer_address' => $invData['buyer_address'],
                 'buyer_type' => $invData['buyer_type'],
                 'invoice_date' => $invData['date'],
-                'invoice_time' => now('Asia/Karachi')->format('H:i:s'),
+                'invoice_time' => $invData['time'] ?? now('Asia/Karachi')->format('H:i:s'),
                 'payment_mode' => $invData['payment_mode'],
                 'reference_invoice_no' => $invData['ref'],
                 'invoice_type' => $invData['type'] ?: 'standard',
                 'environment' => $business->current_environment ?? 'sandbox',
-                'items' => [],
+                'items' => $invData['items'],
             ];
-
-            foreach ($invData['items'] as $it) {
-                $taxNum = 18.00;
-                if (preg_match('/([0-9]+(?:\.[0-9]+)?)/', $it['tax_rate'], $m)) {
-                    $taxNum = (float) $m[1];
-                }
-
-                $invoicePayload['items'][] = [
-                    'hs_code' => $it['hs_code'],
-                    'product_description' => $it['product_description'],
-                    'uom' => $it['uom'],
-                    'quantity' => $it['quantity'],
-                    'unit_price' => $it['unit_price'],
-                    'tax_rate' => $taxNum,
-                    'retail_price' => $it['retail_price'],
-                    'fixed_notified_value' => 0,
-                    'discount_amount' => $it['discount_amount'],
-                    'further_tax_rate' => ($invData['buyer_type'] === 'unregistered') ? 4.00 : 0.00,
-                    'cancel_further_tax' => ($invData['buyer_type'] === 'registered'),
-                ];
-            }
 
             $invoice = $this->invoiceService->createInvoice($invoicePayload, $business, Auth::id());
             $importedCount++;
@@ -1036,12 +997,14 @@ class InvoiceController extends Controller
             }
         }
 
-        $msg = "Excel/CSV Bulk Import completed: {$importedCount} invoices created successfully.";
+        $msg = "Excel/CSV Bulk Import completed: {$importedCount} invoice(s) created successfully.";
         if ($submitToFbr) {
             $msg .= " ({$submittedCount} submitted and accepted by FBR).";
         }
 
         ActivityLog::record('bulk_invoice_upload', $msg, [
+            'filename' => $file->getClientOriginalName(),
+            'format' => $extension,
             'imported_count' => $importedCount,
             'submitted_to_fbr' => $submitToFbr,
             'fbr_accepted_count' => $submittedCount,

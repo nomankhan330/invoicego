@@ -533,7 +533,8 @@ document.addEventListener('DOMContentLoaded', function () {
 
         if (s.sample_payload && typeof s.sample_payload === 'object' && !Array.isArray(s.sample_payload)) {
             const tpl = JSON.parse(JSON.stringify(s.sample_payload));
-            tpl.invoiceDate = todayStr;
+            // SN012 Petroleum Levy rates in FBR Sandbox are configured through May 2026; preserve its valid template date
+            tpl.invoiceDate = (code === 'SN012' && tpl.invoiceDate) ? tpl.invoiceDate : todayStr;
             tpl.scenarioId = tpl.scenarioId || code;
             if (businessData.ntn_cnic) tpl.sellerNTNCNIC = businessData.ntn_cnic;
             if (businessData.name) tpl.sellerBusinessName = businessData.name;

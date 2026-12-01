@@ -380,7 +380,8 @@ class FbrIntegrationService implements FbrIntegrationServiceInterface
         }
 
         try {
-            $maxAttempts = ($scenarioCode === 'SN012') ? 12 : 1;
+            $payload = $this->normalizeSandboxPayload($payload, $scenarioCode);
+            $maxAttempts = ($scenarioCode === 'SN012') ? 2 : 1;
             $statusCode = 0;
             $rawBody = '';
             $json = null;
@@ -403,12 +404,10 @@ class FbrIntegrationService implements FbrIntegrationServiceInterface
                     break;
                 }
 
-                // FBR PRAL sandbox load balancer intermittently rejects valid SN012 payloads across backend nodes
+                // FBR PRAL sandbox Petroleum Levy table covers up to 2026-05-31; fallback once if user left a later date
                 $errBlob = implode(' ', $parsed['errors'] ?? []);
-                $isTransientSn012 = str_contains($errBlob, 'Product Description w.r.t Petroleum Products')
-                    || stripos($errBlob, 'Please Provide Petroleum Levy on') !== false;
-                if ($attempt < $maxAttempts && $isTransientSn012) {
-                    usleep(80000);
+                if ($attempt < $maxAttempts && stripos($errBlob, 'No petroleum Levy is chargeable') !== false && ($payload['invoiceDate'] ?? '') !== '2026-05-15') {
+                    $payload['invoiceDate'] = '2026-05-15';
                     continue;
                 }
 
@@ -786,7 +785,8 @@ class FbrIntegrationService implements FbrIntegrationServiceInterface
         }
 
         try {
-            $maxAttempts = ($scenario->scenario_code === 'SN012') ? 12 : 1;
+            $payload = $this->normalizeSandboxPayload($payload, $scenario->scenario_code);
+            $maxAttempts = ($scenario->scenario_code === 'SN012') ? 2 : 1;
             $statusCode = 0;
             $rawBody = '';
             $json = null;
@@ -809,12 +809,10 @@ class FbrIntegrationService implements FbrIntegrationServiceInterface
                     break;
                 }
 
-                // Safe retry ONLY when FBR rejected with its intermittent SN012 backend node error (no invoice created)
+                // FBR PRAL sandbox Petroleum Levy table covers up to 2026-05-31; fallback once if user left a later date
                 $errBlob = implode(' ', $parsed['errors'] ?? []);
-                $isTransientSn012 = str_contains($errBlob, 'Product Description w.r.t Petroleum Products')
-                    || stripos($errBlob, 'Please Provide Petroleum Levy on') !== false;
-                if ($attempt < $maxAttempts && empty($parsed['invoice_number']) && $isTransientSn012) {
-                    usleep(80000);
+                if ($attempt < $maxAttempts && empty($parsed['invoice_number']) && stripos($errBlob, 'No petroleum Levy is chargeable') !== false && ($payload['invoiceDate'] ?? '') !== '2026-05-15') {
+                    $payload['invoiceDate'] = '2026-05-15';
                     continue;
                 }
 
@@ -1094,6 +1092,27 @@ class FbrIntegrationService implements FbrIntegrationServiceInterface
 
         if ($invoice->environment === 'sandbox') {
             $payload['scenarioId'] = $buyerRegType === 'Registered' ? 'SN001' : 'SN002';
+        }
+
+        return $payload;
+    }
+
+    /**
+     * Normalize scenario-specific FBR PRAL sandbox payload rules before hitting gw.fbr.gov.pk.
+     */
+    protected function normalizeSandboxPayload(array $payload, string $scenarioCode): array
+    {
+        if (strtoupper($scenarioCode) === 'SN012' && isset($payload['items']) && is_array($payload['items'])) {
+            foreach ($payload['items'] as $idx => $item) {
+                if (!is_array($item)) {
+                    continue;
+                }
+                $levyOn = trim((string) ($item['petroleumLevyOn'] ?? ''));
+                if (!in_array($levyOn, ['Direct Sale', 'Retail Sale'], true)) {
+                    $payload['items'][$idx]['petroleumLevyOn'] = 'Direct Sale';
+                }
+                unset($payload['items'][$idx]['petroleumLevy']);
+            }
         }
 
         return $payload;

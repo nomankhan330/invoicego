@@ -13,7 +13,7 @@
     <div class="d-flex gap-2">
         <a href="{{ route('tenant.invoices.sample-template') }}" class="btn btn-outline-success d-flex align-items-center gap-2">
             <i class="bi bi-file-earmark-excel"></i>
-            <span>Download Excel / CSV Template</span>
+            <span>Download Excel Template (.xlsx)</span>
         </a>
         <a href="{{ route('tenant.invoices.index') }}" class="btn btn-ig-outline">
             <i class="bi bi-arrow-left"></i> Back to Invoices
@@ -46,16 +46,16 @@
                 </div>
                 <div>
                     <h5 class="fw-bold text-dark fs-6 mb-0">Upload Bulk Spreadsheet</h5>
-                    <div class="text-muted small">Supports .csv exported from Microsoft Excel, Google Sheets, or LibreOffice</div>
+                    <div class="text-muted small">Supports official InvoiceGO Excel (.xlsx) template and .csv spreadsheets</div>
                 </div>
             </div>
 
             <form method="POST" action="{{ route('tenant.invoices.process-bulk-upload') }}" enctype="multipart/form-data">
                 @csrf
                 <div class="mb-4">
-                    <label class="form-label fw-semibold small text-dark">Select Spreadsheet File <span class="text-danger">*</span></label>
-                    <input type="file" name="csv_file" class="form-control" accept=".csv,.txt" required>
-                    <div class="form-text small">Maximum file size: 5 MB. Must match the standard template columns.</div>
+                    <label class="form-label fw-semibold small text-dark">Select Excel / CSV File <span class="text-danger">*</span></label>
+                    <input type="file" name="csv_file" class="form-control" accept=".xlsx,.csv,.txt" required>
+                    <div class="form-text small">Accepted formats: <strong>.xlsx</strong> (recommended) or <strong>.csv</strong> &middot; Maximum file size: 5 MB.</div>
                 </div>
 
                 <div class="form-check form-switch mb-4 p-3 bg-light rounded-3 border">
@@ -79,30 +79,42 @@
         <div class="ig-content-card h-100">
             <h5 class="fw-bold text-dark fs-6 mb-3">How Bulk Invoicing Works</h5>
             <ol class="text-muted small ps-3 mb-4" style="line-height: 1.8;">
-                <li><strong class="text-dark">Download:</strong> Click <a href="{{ route('tenant.invoices.sample-template') }}" class="text-primary fw-semibold">Download Template</a> to get the pre-formatted CSV template.</li>
-                <li><strong class="text-dark">Fill Data:</strong> Enter your invoice rows. You can group multiple product lines under the same invoice by using the same <code class="text-primary">Invoice Reference</code>.</li>
-                <li><strong class="text-dark">Upload & Validate:</strong> Select the saved file and click process. The system validates tax rates, buyer ATL status, and HS codes automatically.</li>
+                <li><strong class="text-dark">Download:</strong> Click <a href="{{ route('tenant.invoices.sample-template') }}" class="text-primary fw-semibold">Download Excel Template (.xlsx)</a> to get the official InvoiceGO Bulk Sale Invoice workbook (includes built-in FBR dropdown lists).</li>
+                <li><strong class="text-dark">Fill Data:</strong> Enter one row per invoice starting from Row 4 (keep Rows 1–3 headers intact). To add multiple items to the same invoice, leave the Buyer columns blank on the next row.</li>
+                <li><strong class="text-dark">Upload & Validate:</strong> Upload the saved <code class="text-primary">.xlsx</code> file directly (no need to convert to CSV) and click Process &amp; Import.</li>
             </ol>
 
-            <h6 class="fw-bold text-dark small mb-2">Required Template Columns:</h6>
-            <div class="table-responsive">
+            <h6 class="fw-bold text-dark small mb-2">Official Excel Template Columns (A – Y):</h6>
+            <div class="table-responsive" style="max-height: 320px; overflow-y: auto;">
                 <table class="table table-sm table-bordered small text-muted mb-0" style="font-size: 11.5px;">
-                    <thead class="table-light">
+                    <thead class="table-light sticky-top">
                         <tr>
-                            <th>Column Name</th>
-                            <th>Description</th>
-                            <th>Example</th>
+                            <th>Section</th>
+                            <th>Columns</th>
+                            <th>Sample</th>
                         </tr>
                     </thead>
                     <tbody>
-                        <tr><td>Invoice Reference</td><td>Unique invoice identifier</td><td>INV-2026-001</td></tr>
-                        <tr><td>Invoice Date</td><td>Date in current PST month</td><td>{{ now('Asia/Karachi')->format('Y-m-d') }}</td></tr>
-                        <tr><td>Buyer Name</td><td>Buyer / Customer Name</td><td>Ali Khan</td></tr>
-                        <tr><td>Buyer NTN or CNIC</td><td>7-digit NTN or 13-digit CNIC</td><td>7654321</td></tr>
-                        <tr><td>Buyer Type</td><td>registered / unregistered</td><td>registered</td></tr>
-                        <tr><td>HS Code</td><td>FBR 8-digit tariff code</td><td>0101.2100</td></tr>
-                        <tr><td>Quantity & Price</td><td>Unit price & quantity</td><td>Qty: 2, Price: 150000</td></tr>
-                        <tr><td>Tax Rate</td><td>Sales Tax Percentage</td><td>18%</td></tr>
+                        <tr>
+                            <td class="fw-semibold text-dark">Invoice Details<br><span class="text-muted fw-normal">(A – D)</span></td>
+                            <td>Invoice Type, Invoice Date, Invoice Time, Payment Mode</td>
+                            <td>Sale Invoice, {{ now('Asia/Karachi')->format('Y-m-d') }}, 11:30 AM, CASH</td>
+                        </tr>
+                        <tr>
+                            <td class="fw-semibold text-dark">Buyer Info<br><span class="text-muted fw-normal">(E – I)</span></td>
+                            <td>Buyer NTN / CNIC, Buyer Name, Buyer Province, Buyer Type, Buyer Address</td>
+                            <td>3530212345678, ALI, PUNJAB, Registered, LAHORE</td>
+                        </tr>
+                        <tr>
+                            <td class="fw-semibold text-dark">Item &amp; Tax<br><span class="text-muted fw-normal">(J – R)</span></td>
+                            <td>Sale Type, HS Code, Tax Rate %, Product Description, UOM, Quantity, Unit Price, Discount, Sales Tax</td>
+                            <td>Goods at Standard Rate (Default), 0101.2100, 15%, FERTILIZERS, KG, 600, 80</td>
+                        </tr>
+                        <tr>
+                            <td class="fw-semibold text-dark">FBR Advanced<br><span class="text-muted fw-normal">(S – Y)</span></td>
+                            <td>Fixed / Retail Price, Extra Tax %, Further Tax %, SRO Schedule No., SRO Item Serial No., FED Payable, ST Withheld</td>
+                            <td>48000, 0, 0, 1007(1)/2005, 1, 0, 0</td>
+                        </tr>
                     </tbody>
                 </table>
             </div>

@@ -72,8 +72,13 @@ class FbrValidationService implements FbrValidationServiceInterface
             $furtherTaxAmount = 0.00;
         }
 
-        $stWithheldRate = (float) ($itemData['st_withheld_rate'] ?? 0.00);
-        $stWithheldAmount = round(($salesTaxAmount * $stWithheldRate) / 100, 2);
+        if (isset($itemData['st_withheld_amount']) && $itemData['st_withheld_amount'] !== '' && (float) $itemData['st_withheld_amount'] > 0) {
+            $stWithheldAmount = round((float) $itemData['st_withheld_amount'], 2);
+            $stWithheldRate = $salesTaxAmount > 0 ? round(($stWithheldAmount / $salesTaxAmount) * 100, 2) : 0.00;
+        } else {
+            $stWithheldRate = (float) ($itemData['st_withheld_rate'] ?? 0.00);
+            $stWithheldAmount = round(($salesTaxAmount * $stWithheldRate) / 100, 2);
+        }
 
         $discountAmount = round((float) ($itemData['discount_amount'] ?? 0.00), 2);
         $extraTaxAmount = round((float) ($itemData['extra_tax_amount'] ?? 0.00), 2);

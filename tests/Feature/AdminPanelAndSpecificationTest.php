@@ -168,24 +168,77 @@ class AdminPanelAndSpecificationTest extends TestCase
 
     public function test_excel_bulk_invoicing_template_download_and_upload(): void
     {
-        // 1. Download template
+        // 1. Download official Excel (.xlsx) template
         $response = $this->actingAs($this->regularUser)
             ->withSession(['active_business_id' => $this->business->id])
             ->get(route('tenant.invoices.sample-template'));
 
         $response->assertStatus(200);
-        $response->assertHeader('Content-Disposition', 'attachment; filename="fbr_invoice_bulk_template.csv"');
+        $response->assertHeader('Content-Type', 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet');
+        $this->assertStringContainsString(
+            'INVOICEGO_BULK_SALE_INVOICE_TEMPLATE.xlsx',
+            (string) $response->headers->get('Content-Disposition')
+        );
 
-        // 2. Upload sample CSV file
+        // 2. Upload the official Excel (.xlsx) template file directly
+        $templatePath = resource_path('templates/INVOICEGO_BULK_SALE_INVOICE_TEMPLATE.xlsx');
+        $this->assertFileExists($templatePath);
+
+        $xlsxFile = UploadedFile::fake()->createWithContent(
+            'INVOICEGO_BULK_SALE_INVOICE_TEMPLATE.xlsx',
+            file_get_contents($templatePath)
+        );
+
+        $xlsxUpload = $this->actingAs($this->regularUser)
+            ->withSession(['active_business_id' => $this->business->id])
+            ->post(route('tenant.invoices.process-bulk-upload'), [
+                'csv_file' => $xlsxFile,
+                'submit_to_fbr' => '0',
+            ]);
+
+        $xlsxUpload->assertRedirect(route('tenant.invoices.index'));
+        $xlsxUpload->assertSessionHas('success');
+
+        $excelInvoice = Invoice::with('items')
+            ->where('business_id', $this->business->id)
+            ->where('buyer_name', 'ALI')
+            ->first();
+
+        $this->assertNotNull($excelInvoice);
+        $this->assertEquals('3530212345678', $excelInvoice->buyer_ntn_cnic);
+        $this->assertEquals('Punjab', $excelInvoice->buyer_province);
+        $this->assertEquals('LAHORE', $excelInvoice->buyer_address);
+        $this->assertEquals('registered', $excelInvoice->buyer_type);
+        $this->assertEquals('standard', $excelInvoice->invoice_type);
+        $this->assertEquals('2026-12-01', $excelInvoice->invoice_date->format('Y-m-d'));
+        $this->assertEquals('11:30:00', $excelInvoice->invoice_time);
+        $this->assertEquals('Cash', $excelInvoice->payment_mode);
+        $this->assertEquals(48000.00, (float) $excelInvoice->sales_value_excl_tax);
+        $this->assertEquals(7200.00, (float) $excelInvoice->sales_tax_amount);
+        $this->assertEquals(55200.00, (float) $excelInvoice->total_invoice_value);
+
+        $this->assertCount(1, $excelInvoice->items);
+        $item = $excelInvoice->items->first();
+        $this->assertEquals('0101.2100', $item->hs_code);
+        $this->assertEquals('FERTILIZERS', $item->product_description);
+        $this->assertEquals('KG', $item->uom);
+        $this->assertEquals(600.0, (float) $item->quantity);
+        $this->assertEquals(80.0, (float) $item->unit_price);
+        $this->assertEquals(15.0, (float) $item->tax_rate);
+        $this->assertEquals('Goods at Standard Rate (Default)', $item->sale_type);
+        $this->assertEquals('1007(1)/2005', $item->sro_schedule_no);
+        $this->assertEquals('1', $item->sro_item_serial);
+
+        // 3. Backwards-compatible CSV upload still works seamlessly
         $csvContent = "Invoice Reference,Invoice Date,Invoice Type,Payment Mode,Buyer Name,Buyer NTN or CNIC,Buyer Province,Buyer Address,Buyer Type,HS Code,Product Description,UOM,Quantity,Unit Price,Tax Rate,Fixed or Retail Price,Discount\n" .
             "INV-BULK-TEST-1," . now('Asia/Karachi')->format('Y-m-d') . ",standard,Cash,Bulk Test Client,7654321,Punjab,Lahore,registered,0101.2100,Sample Bulk Item,NOS,2,1000,18%,0,0\n";
 
-        $file = UploadedFile::fake()->createWithContent('invoices.csv', $csvContent);
+        $csvFile = UploadedFile::fake()->createWithContent('invoices.csv', $csvContent);
 
         $uploadResponse = $this->actingAs($this->regularUser)
             ->withSession(['active_business_id' => $this->business->id])
             ->post(route('tenant.invoices.process-bulk-upload'), [
-                'csv_file' => $file,
+                'csv_file' => $csvFile,
                 'submit_to_fbr' => '0',
             ]);
 
