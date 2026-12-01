@@ -191,44 +191,34 @@
 @php
     $isProd = ($activeEnv ?? 'sandbox') === 'production';
     $envLabel = $isProd ? 'Production' : 'Sandbox';
-    $totalCount = $invoices->count();
+    $rowsCollection = collect($stagedRows ?? []);
+    $totalCount = $rowsCollection->count();
     $estSeconds = max(2, (int) ceil($totalCount * 0.9));
 
-    $initialRows = $invoices->map(function ($inv) use ($validationStates) {
-        $saved = $validationStates[$inv->uuid] ?? null;
-        if ($inv->isAccepted()) {
-            $state = 'accepted';
-            $message = 'Accepted by FBR' . ($inv->fbr_invoice_number ? " ({$inv->fbr_invoice_number})" : '');
-            $errors = [];
-        } elseif ($saved) {
-            $state = $saved['state'] ?? 'pending';
-            $message = $saved['message'] ?? '';
-            $errors = $saved['errors'] ?? [];
-        } elseif ($inv->status === 'failed') {
-            $state = 'rejected';
-            $errors = is_array($inv->fbr_validation_errors) ? $inv->fbr_validation_errors : [];
-            $message = !empty($errors) ? implode('; ', $errors) : 'Rejected by FBR';
-        } else {
-            $state = 'pending';
-            $message = 'Pending FBR validation';
-            $errors = [];
-        }
+    $initialRows = $rowsCollection->values()->map(function ($row, $idx) {
+        $p = $row['payload'] ?? [];
+        $invUuid = $row['invoice_uuid'] ?? null;
 
         return [
-            'uuid' => $inv->uuid,
-            'invoice_number' => $inv->invoice_number,
-            'invoice_date' => $inv->invoice_date ? $inv->invoice_date->format('Y-m-d') : '',
-            'buyer_name' => $inv->buyer_name,
-            'buyer_ntn' => $inv->buyer_ntn_cnic,
-            'buyer_province' => $inv->buyer_province,
-            'buyer_type' => $inv->buyer_type,
-            'subtotal' => (float) $inv->sales_value_excl_tax,
-            'sales_tax' => (float) $inv->sales_tax_amount,
-            'grand_total' => (float) $inv->total_invoice_value,
-            'state' => $state,
-            'fbr_invoice_number' => $inv->fbr_invoice_number,
-            'message' => $message,
-            'errors' => $errors,
+            'index' => $idx + 1,
+            'row_key' => $row['row_key'],
+            'invoice_uuid' => $invUuid,
+            'invoice_number' => $row['invoice_number'] ?? null,
+            'show_url' => $invUuid ? route('tenant.invoices.show', $invUuid) : null,
+            'edit_url' => $invUuid ? route('tenant.invoices.edit', $invUuid) : null,
+            'invoice_date' => $p['invoice_date'] ?? '',
+            'payment_mode' => $p['payment_mode'] ?? 'Cash',
+            'buyer_name' => $p['buyer_name'] ?? 'Bulk Buyer',
+            'buyer_ntn' => $p['buyer_ntn_cnic'] ?? '',
+            'buyer_province' => $p['buyer_province'] ?? 'Punjab',
+            'buyer_type' => $p['buyer_type'] ?? 'unregistered',
+            'subtotal' => (float) ($row['subtotal'] ?? 0),
+            'sales_tax' => (float) ($row['sales_tax'] ?? 0),
+            'grand_total' => (float) ($row['grand_total'] ?? 0),
+            'state' => $row['state'] ?? 'pending',
+            'fbr_invoice_number' => $row['fbr_invoice_number'] ?? null,
+            'message' => $row['message'] ?? 'Pending FBR validation',
+            'errors' => $row['errors'] ?? [],
         ];
     })->values();
 @endphp
@@ -250,7 +240,7 @@
                 @endif
             </div>
             <div class="text-muted small mt-1">
-                Review parsed invoices, validate every row live with FBR ({{ $envLabel }}), and submit accepted invoices in one click.
+                Review parsed invoices, validate every row live with FBR ({{ $envLabel }}), and submit accepted invoices in one click. Only FBR-validated invoices are saved into your Invoices section.
             </div>
         </div>
         <div class="d-flex align-items-center gap-2">
@@ -313,7 +303,7 @@
             </div>
         </div>
 
-        <!-- Live Progress Strip (shown while validating or submitting) -->
+        <!-- Live Progress Strip -->
         <div id="batchProgressWrap" class="mt-3 pt-3 border-top" style="display: none;">
             <div class="d-flex justify-content-between align-items-center small mb-1">
                 <span class="fw-semibold text-dark" id="batchProgressLabel">Validating invoices with FBR...</span>
@@ -394,7 +384,7 @@
         </div>
     </div>
 
-    <!-- Imported Invoices Table -->
+    <!-- Parsed / Staged Invoices Table -->
     <div class="bulk-table-card">
         <div class="d-flex justify-content-between align-items-center flex-wrap gap-2 px-3 py-3 border-bottom bg-white">
             <div class="d-flex align-items-center gap-2 flex-wrap">
@@ -420,45 +410,45 @@
                         <th class="text-end">Subtotal</th>
                         <th class="text-end">Sales Tax</th>
                         <th class="text-end">Grand Total</th>
-                        <th style="min-width: 220px;">FBR Validation / Status</th>
+                        <th style="min-width: 230px;">FBR Validation / Status</th>
                         <th class="text-end" style="min-width: 175px;">Actions</th>
                     </tr>
                 </thead>
                 <tbody id="bulkInvoicesTbody">
-                    @forelse ($invoices as $idx => $inv)
+                    @forelse ($rowsCollection as $idx => $row)
                         @php
-                            $firstItem = $inv->items->first();
-                            $extraItemsCount = max(0, $inv->items->count() - 1);
-                            $searchBlob = strtolower(trim($inv->invoice_number . ' ' . $inv->buyer_name . ' ' . $inv->buyer_ntn_cnic . ' ' . $inv->buyer_province . ' ' . ($firstItem?->hs_code ?? '') . ' ' . ($firstItem?->product_description ?? '')));
+                            $p = $row['payload'] ?? [];
+                            $items = $p['items'] ?? [];
+                            $firstItem = $items[0] ?? null;
+                            $extraItemsCount = max(0, count($items) - 1);
+                            $invDateDisplay = !empty($p['invoice_date']) ? \Carbon\Carbon::parse($p['invoice_date'])->format('d M Y') : '';
+                            $searchBlob = strtolower(trim(($row['invoice_number'] ?? '') . ' ' . ($p['buyer_name'] ?? '') . ' ' . ($p['buyer_ntn_cnic'] ?? '') . ' ' . ($p['buyer_province'] ?? '') . ' ' . ($firstItem['hs_code'] ?? '') . ' ' . ($firstItem['product_description'] ?? '')));
                         @endphp
-                        <tr data-uuid="{{ $inv->uuid }}" data-search="{{ $searchBlob }}">
+                        <tr data-row-key="{{ $row['row_key'] }}" data-search="{{ $searchBlob }}">
                             <td class="text-muted fw-semibold">{{ $idx + 1 }}</td>
-                            <td>
-                                <a href="{{ route('tenant.invoices.show', $inv->uuid) }}" target="_blank" class="fw-bold text-dark text-decoration-none">
-                                    {{ $inv->invoice_number }}
-                                </a>
+                            <td class="js-invoice-cell">
+                                <span class="fw-semibold text-secondary">Pending Row #{{ $idx + 1 }}</span>
                                 <div class="text-muted" style="font-size: 0.75rem;">
-                                    {{ $inv->invoice_date ? $inv->invoice_date->format('d M Y') : '' }}
-                                    &middot; {{ $inv->payment_mode ?? 'Cash' }}
+                                    {{ $invDateDisplay }} &middot; {{ $p['payment_mode'] ?? 'Cash' }}
                                 </div>
                             </td>
                             <td>
-                                <div class="fw-semibold text-dark">{{ $inv->buyer_name }}</div>
+                                <div class="fw-semibold text-dark">{{ $p['buyer_name'] ?? 'Bulk Buyer' }}</div>
                                 <div class="text-muted" style="font-size: 0.75rem;">
-                                    {{ $inv->buyer_ntn_cnic ?: 'No NTN/CNIC' }} &middot; {{ $inv->buyer_province }}
-                                    <span class="badge {{ $inv->buyer_type === 'registered' ? 'bg-primary-subtle text-primary' : 'bg-light text-secondary border' }} ms-1" style="font-size: 0.66rem;">
-                                        {{ ucfirst($inv->buyer_type) }}
+                                    {{ ($p['buyer_ntn_cnic'] ?? '') !== '' ? $p['buyer_ntn_cnic'] : 'No NTN/CNIC' }} &middot; {{ $p['buyer_province'] ?? 'Punjab' }}
+                                    <span class="badge {{ ($p['buyer_type'] ?? 'unregistered') === 'registered' ? 'bg-primary-subtle text-primary' : 'bg-light text-secondary border' }} ms-1" style="font-size: 0.66rem;">
+                                        {{ ucfirst($p['buyer_type'] ?? 'unregistered') }}
                                     </span>
                                 </div>
                             </td>
                             <td>
                                 @if ($firstItem)
-                                    <div class="fw-medium text-dark text-truncate" style="max-width: 210px;" title="{{ $firstItem->product_description }}">
-                                        {{ $firstItem->product_description }}
+                                    <div class="fw-medium text-dark text-truncate" style="max-width: 210px;" title="{{ $firstItem['product_description'] ?? '' }}">
+                                        {{ $firstItem['product_description'] ?? 'Bulk Item' }}
                                     </div>
                                     <div class="text-muted" style="font-size: 0.74rem;">
-                                        HS: <code>{{ $firstItem->hs_code }}</code> &middot;
-                                        {{ rtrim(rtrim(number_format((float) $firstItem->quantity, 3, '.', ''), '0'), '.') }} {{ $firstItem->uom }}
+                                        HS: <code>{{ $firstItem['hs_code'] ?? '' }}</code> &middot;
+                                        {{ rtrim(rtrim(number_format((float) ($firstItem['quantity'] ?? 1), 3, '.', ''), '0'), '.') }} {{ $firstItem['uom'] ?? 'NOS' }}
                                         @if ($extraItemsCount > 0)
                                             <span class="badge bg-light text-dark border ms-1">+{{ $extraItemsCount }} more</span>
                                         @endif
@@ -467,24 +457,24 @@
                                     <span class="text-muted small">No items</span>
                                 @endif
                             </td>
-                            <td class="text-end fw-medium text-dark">Rs. {{ number_format((float) $inv->sales_value_excl_tax, 2) }}</td>
-                            <td class="text-end text-muted">Rs. {{ number_format((float) $inv->sales_tax_amount, 2) }}</td>
-                            <td class="text-end fw-bold text-dark">Rs. {{ number_format((float) $inv->total_invoice_value, 2) }}</td>
+                            <td class="text-end fw-medium text-dark">Rs. {{ number_format((float) ($row['subtotal'] ?? 0), 2) }}</td>
+                            <td class="text-end text-muted">Rs. {{ number_format((float) ($row['sales_tax'] ?? 0), 2) }}</td>
+                            <td class="text-end fw-bold text-dark">Rs. {{ number_format((float) ($row['grand_total'] ?? 0), 2) }}</td>
                             <td class="js-status-cell">
                                 <span class="badge rounded-pill bg-light text-secondary border px-2 py-1">Pending Validation</span>
                             </td>
                             <td class="text-end js-actions-cell">
                                 <div class="d-inline-flex align-items-center gap-1">
-                                    <button type="button" class="btn btn-sm btn-outline-success py-1 px-2 js-row-validate" data-uuid="{{ $inv->uuid }}" title="Validate with FBR ({{ $envLabel }})">
+                                    <button type="button" class="btn btn-sm btn-outline-success py-1 px-2 js-row-validate" data-row-key="{{ $row['row_key'] }}" title="Validate with FBR ({{ $envLabel }})">
                                         <i class="bi bi-shield-check"></i> Validate
                                     </button>
-                                    <button type="button" class="btn btn-sm btn-primary py-1 px-2 js-row-submit" data-uuid="{{ $inv->uuid }}" style="background-color: #1E50FF; border-color: #1E50FF; display: none;" title="Submit to FBR ({{ $envLabel }})">
+                                    <button type="button" class="btn btn-sm btn-primary py-1 px-2 js-row-submit" data-row-key="{{ $row['row_key'] }}" style="background-color: #1E50FF; border-color: #1E50FF; display: none;" title="Submit to FBR ({{ $envLabel }})">
                                         <i class="bi bi-send-fill"></i> Submit
                                     </button>
-                                    <a href="{{ route('tenant.invoices.edit', $inv->uuid) }}" target="_blank" class="btn btn-sm btn-outline-secondary py-1 px-2 js-row-edit" title="Edit invoice details">
+                                    <a href="#" target="_blank" class="btn btn-sm btn-outline-secondary py-1 px-2 js-row-edit" style="display: none;" title="Edit invoice details">
                                         <i class="bi bi-pencil"></i>
                                     </a>
-                                    <a href="{{ route('tenant.invoices.show', $inv->uuid) }}" target="_blank" class="btn btn-sm btn-outline-secondary py-1 px-2" title="View invoice">
+                                    <a href="#" target="_blank" class="btn btn-sm btn-outline-secondary py-1 px-2 js-row-view" style="display: none;" title="View invoice">
                                         <i class="bi bi-eye"></i>
                                     </a>
                                 </div>
@@ -508,13 +498,13 @@
 <script>
 document.addEventListener('DOMContentLoaded', function () {
     const csrfToken = '{{ csrf_token() }}';
-    const validateUrlTpl = '{{ route("tenant.invoices.bulk-validate-invoice", ["batchId" => $batchId, "uuid" => "__UUID__"]) }}';
-    const submitUrlTpl = '{{ route("tenant.invoices.bulk-submit-invoice", ["batchId" => $batchId, "uuid" => "__UUID__"]) }}';
+    const validateUrlTpl = '{{ route("tenant.invoices.bulk-validate-invoice", ["batchId" => $batchId, "uuid" => "__KEY__"]) }}';
+    const submitUrlTpl = '{{ route("tenant.invoices.bulk-submit-invoice", ["batchId" => $batchId, "uuid" => "__KEY__"]) }}';
     const envLabel = @json($envLabel);
 
     const rowsData = @json($initialRows);
     const rowMap = new Map();
-    rowsData.forEach(r => rowMap.set(r.uuid, r));
+    rowsData.forEach(r => rowMap.set(r.row_key, r));
 
     let currentFilter = 'all';
     let isBusy = false;
@@ -540,15 +530,36 @@ document.addEventListener('DOMContentLoaded', function () {
         return div.innerHTML;
     }
 
-    function renderRow(uuid) {
-        const item = rowMap.get(uuid);
-        const tr = document.querySelector(`tr[data-uuid="${uuid}"]`);
+    function formatDisplayDate(ymd) {
+        if (!ymd) return '';
+        const d = new Date(ymd + 'T00:00:00');
+        if (isNaN(d.getTime())) return ymd;
+        return d.toLocaleDateString('en-GB', { day: '2-digit', month: 'short', year: 'numeric' });
+    }
+
+    function renderRow(rowKey) {
+        const item = rowMap.get(rowKey);
+        const tr = document.querySelector(`tr[data-row-key="${rowKey}"]`);
         if (!item || !tr) return;
 
+        const invCell = tr.querySelector('.js-invoice-cell');
         const statusCell = tr.querySelector('.js-status-cell');
         const valBtn = tr.querySelector('.js-row-validate');
         const subBtn = tr.querySelector('.js-row-submit');
         const editLink = tr.querySelector('.js-row-edit');
+        const viewLink = tr.querySelector('.js-row-view');
+
+        // Update invoice number cell (only saved & linked once validated!)
+        const metaLine = `<div class="text-muted" style="font-size: 0.75rem;">${escapeHtml(formatDisplayDate(item.invoice_date))} &middot; ${escapeHtml(item.payment_mode || 'Cash')}</div>`;
+        if (item.invoice_number && item.show_url) {
+            invCell.innerHTML = `<a href="${escapeHtml(item.show_url)}" target="_blank" class="fw-bold text-dark text-decoration-none">${escapeHtml(item.invoice_number)}</a>${metaLine}`;
+            if (viewLink) { viewLink.href = item.show_url; viewLink.style.display = 'inline-block'; }
+            if (editLink && item.edit_url) { editLink.href = item.edit_url; }
+        } else {
+            invCell.innerHTML = `<span class="fw-semibold text-secondary">Pending Row #${item.index}</span> <span class="badge bg-light text-muted border ms-1" style="font-size: 0.65rem;">Not saved yet</span>${metaLine}`;
+            if (viewLink) viewLink.style.display = 'none';
+            if (editLink) editLink.style.display = 'none';
+        }
 
         if (item.state === 'validating') {
             statusCell.innerHTML = `<span class="badge rounded-pill bg-primary-subtle text-primary px-2 py-1"><span class="spinner-border spinner-border-sm me-1" style="width:10px;height:10px;"></span> Validating...</span>`;
@@ -570,7 +581,7 @@ document.addEventListener('DOMContentLoaded', function () {
             statusCell.innerHTML = `<span class="badge rounded-pill bg-success-subtle text-success border border-success-subtle px-2 py-1"><i class="bi bi-check-circle-fill me-1"></i>Valid — Ready to Submit</span>`;
             if (valBtn) { valBtn.style.display = 'inline-block'; valBtn.disabled = isBusy; }
             if (subBtn) { subBtn.style.display = 'inline-block'; subBtn.disabled = isBusy; }
-            if (editLink) editLink.style.display = 'inline-block';
+            if (editLink && item.edit_url) editLink.style.display = 'inline-block';
         } else if (item.state === 'rejected') {
             const errList = (Array.isArray(item.errors) && item.errors.length > 0)
                 ? item.errors.map(e => escapeHtml(e)).join('<br>')
@@ -578,12 +589,11 @@ document.addEventListener('DOMContentLoaded', function () {
             statusCell.innerHTML = `<span class="badge rounded-pill bg-danger-subtle text-danger border border-danger-subtle px-2 py-1"><i class="bi bi-x-circle-fill me-1"></i>FBR Rejected</span><div class="bulk-row-error">${errList}</div>`;
             if (valBtn) { valBtn.style.display = 'inline-block'; valBtn.disabled = isBusy; }
             if (subBtn) subBtn.style.display = 'none';
-            if (editLink) editLink.style.display = 'inline-block';
+            if (editLink) editLink.style.display = item.edit_url ? 'inline-block' : 'none';
         } else {
             statusCell.innerHTML = `<span class="badge rounded-pill bg-light text-secondary border px-2 py-1">Pending Validation</span>`;
             if (valBtn) { valBtn.style.display = 'inline-block'; valBtn.disabled = isBusy; }
             if (subBtn) subBtn.style.display = 'none';
-            if (editLink) editLink.style.display = 'inline-block';
         }
     }
 
@@ -637,7 +647,6 @@ document.addEventListener('DOMContentLoaded', function () {
         document.getElementById('pillAcceptedCount').textContent = acceptedCount;
         document.getElementById('pillRejectedCount').textContent = rej.count;
 
-        // Status pill text
         if (acceptedCount === all.count && all.count > 0) {
             batchStatusBadge.className = 'badge rounded-pill bg-success-subtle text-success border border-success-subtle px-3 py-1 fw-semibold';
             batchStatusBadge.textContent = `All ${acceptedCount} submitted to FBR (${envLabel})`;
@@ -654,7 +663,6 @@ document.addEventListener('DOMContentLoaded', function () {
             batchStatusBadge.textContent = parts.join(' · ');
         }
 
-        // Validate / Submit button states
         const toValidateCount = rowsData.filter(r => r.state !== 'accepted').length;
         validateAllBtn.disabled = isBusy || toValidateCount === 0;
         if (!isBusy) {
@@ -669,7 +677,6 @@ document.addEventListener('DOMContentLoaded', function () {
             submitAllValidBtnText.textContent = `Submit Valid to FBR (${validCount})`;
         }
 
-        // Update 3-step stepper
         const step2 = document.getElementById('stepperStep2');
         const step2Num = document.getElementById('stepperStep2Num');
         const step3 = document.getElementById('stepperStep3');
@@ -697,8 +704,8 @@ document.addEventListener('DOMContentLoaded', function () {
 
     function applyFilters() {
         const q = (searchInput?.value || '').trim().toLowerCase();
-        document.querySelectorAll('#bulkInvoicesTbody tr[data-uuid]').forEach(tr => {
-            const item = rowMap.get(tr.dataset.uuid);
+        document.querySelectorAll('#bulkInvoicesTbody tr[data-row-key]').forEach(tr => {
+            const item = rowMap.get(tr.dataset.rowKey);
             if (!item) return;
 
             let matchesState = true;
@@ -713,16 +720,16 @@ document.addEventListener('DOMContentLoaded', function () {
         });
     }
 
-    async function validateOne(uuid) {
-        const item = rowMap.get(uuid);
+    async function validateOne(rowKey) {
+        const item = rowMap.get(rowKey);
         if (!item || item.state === 'accepted') return;
 
         item.state = 'validating';
-        renderRow(uuid);
+        renderRow(rowKey);
         updateSummariesAndStepper();
 
         try {
-            const res = await fetch(validateUrlTpl.replace('__UUID__', uuid), {
+            const res = await fetch(validateUrlTpl.replace('__KEY__', rowKey), {
                 method: 'POST',
                 headers: {
                     'X-CSRF-TOKEN': csrfToken,
@@ -733,26 +740,30 @@ document.addEventListener('DOMContentLoaded', function () {
             item.state = data.state || (data.valid ? 'valid' : 'rejected');
             item.message = data.message || '';
             item.errors = data.errors || [];
+            if (data.invoice_uuid) item.invoice_uuid = data.invoice_uuid;
+            if (data.invoice_number) item.invoice_number = data.invoice_number;
+            if (data.show_url) item.show_url = data.show_url;
+            if (data.edit_url) item.edit_url = data.edit_url;
             if (data.fbr_invoice_number) item.fbr_invoice_number = data.fbr_invoice_number;
         } catch (e) {
             item.state = 'rejected';
             item.errors = ['Network error while validating invoice with FBR.'];
         }
 
-        renderRow(uuid);
+        renderRow(rowKey);
         updateSummariesAndStepper();
     }
 
-    async function submitOne(uuid) {
-        const item = rowMap.get(uuid);
+    async function submitOne(rowKey) {
+        const item = rowMap.get(rowKey);
         if (!item || item.state === 'accepted') return;
 
         item.state = 'submitting';
-        renderRow(uuid);
+        renderRow(rowKey);
         updateSummariesAndStepper();
 
         try {
-            const res = await fetch(submitUrlTpl.replace('__UUID__', uuid), {
+            const res = await fetch(submitUrlTpl.replace('__KEY__', rowKey), {
                 method: 'POST',
                 headers: {
                     'X-CSRF-TOKEN': csrfToken,
@@ -769,17 +780,16 @@ document.addEventListener('DOMContentLoaded', function () {
             item.errors = ['Network error while submitting invoice to FBR.'];
         }
 
-        renderRow(uuid);
+        renderRow(rowKey);
         updateSummariesAndStepper();
     }
 
     function setBusy(busy) {
         isBusy = busy;
-        rowsData.forEach(r => renderRow(r.uuid));
+        rowsData.forEach(r => renderRow(r.row_key));
         updateSummariesAndStepper();
     }
 
-    // Validate All with FBR sequentially
     validateAllBtn.addEventListener('click', async function () {
         if (isBusy) return;
         const targets = rowsData.filter(r => r.state !== 'accepted');
@@ -791,17 +801,17 @@ document.addEventListener('DOMContentLoaded', function () {
 
         for (let i = 0; i < targets.length; i++) {
             const inv = targets[i];
-            progressLabel.textContent = `Validating ${inv.invoice_number} (${inv.buyer_name}) with FBR ${envLabel}...`;
+            const label = inv.invoice_number || `Row #${inv.index}`;
+            progressLabel.textContent = `Validating ${label} (${inv.buyer_name}) with FBR ${envLabel}...`;
             progressCount.textContent = `${i + 1} / ${targets.length}`;
             progressBar.style.width = `${Math.round(((i + 1) / targets.length) * 100)}%`;
-            await validateOne(inv.uuid);
+            await validateOne(inv.row_key);
         }
 
         progressLabel.textContent = `Validation complete for ${targets.length} invoice(s).`;
         setBusy(false);
     });
 
-    // Submit All Valid to FBR sequentially
     submitAllValidBtn.addEventListener('click', async function () {
         if (isBusy) return;
         const targets = rowsData.filter(r => r.state === 'valid');
@@ -813,35 +823,34 @@ document.addEventListener('DOMContentLoaded', function () {
 
         for (let i = 0; i < targets.length; i++) {
             const inv = targets[i];
-            progressLabel.textContent = `Submitting ${inv.invoice_number} (${inv.buyer_name}) to FBR ${envLabel}...`;
+            const label = inv.invoice_number || `Row #${inv.index}`;
+            progressLabel.textContent = `Submitting ${label} (${inv.buyer_name}) to FBR ${envLabel}...`;
             progressCount.textContent = `${i + 1} / ${targets.length}`;
             progressBar.style.width = `${Math.round(((i + 1) / targets.length) * 100)}%`;
-            await submitOne(inv.uuid);
+            await submitOne(inv.row_key);
         }
 
         progressLabel.textContent = `Submission complete for ${targets.length} invoice(s).`;
         setBusy(false);
     });
 
-    // Per-row Validate & Submit buttons
     document.getElementById('bulkInvoicesTbody').addEventListener('click', async function (e) {
         if (isBusy) return;
         const valBtn = e.target.closest('.js-row-validate');
         if (valBtn) {
             setBusy(true);
-            await validateOne(valBtn.dataset.uuid);
+            await validateOne(valBtn.dataset.rowKey);
             setBusy(false);
             return;
         }
         const subBtn = e.target.closest('.js-row-submit');
         if (subBtn) {
             setBusy(true);
-            await submitOne(subBtn.dataset.uuid);
+            await submitOne(subBtn.dataset.rowKey);
             setBusy(false);
         }
     });
 
-    // Summary cards & filter pills
     document.querySelectorAll('.bulk-summary-card').forEach(card => {
         card.addEventListener('click', function () {
             document.querySelectorAll('.bulk-summary-card').forEach(c => c.classList.remove('is-selected'));
@@ -871,8 +880,7 @@ document.addEventListener('DOMContentLoaded', function () {
         searchInput.addEventListener('input', applyFilters);
     }
 
-    // Initial render
-    rowsData.forEach(r => renderRow(r.uuid));
+    rowsData.forEach(r => renderRow(r.row_key));
     updateSummariesAndStepper();
 });
 </script>

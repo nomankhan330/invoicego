@@ -201,6 +201,81 @@ class AdminPanelAndSpecificationTest extends TestCase
         $this->assertStringEndsWith('/review', $reviewUrl);
         $xlsxUpload->assertSessionHas('success');
 
+        // CRITICAL: Before FBR validation, bulk-uploaded invoices MUST NOT exist in DB or appear in /invoices
+        $this->assertEquals(0, Invoice::where('business_id', $this->business->id)->count());
+        $this->actingAs($this->regularUser)->get(route('tenant.invoices.index'))->assertDontSee('ALI');
+
+        // 2b. Open the separate Bulk Review & Validate page and verify staged row & UI elements
+        $reviewPage = $this->actingAs($this->regularUser)->get($reviewUrl);
+        $reviewPage->assertStatus(200);
+        $reviewPage->assertSee('Bulk Invoice Upload');
+        $reviewPage->assertSee('Review &amp; Validate', false);
+        $reviewPage->assertSee('Submit to FBR');
+        $reviewPage->assertSee('Validate all with FBR');
+        $reviewPage->assertSee('Submit Valid to FBR');
+        $reviewPage->assertSee('All invoices');
+        $reviewPage->assertSee('FBR accepted / valid');
+        $reviewPage->assertSee('FBR rejected');
+        $reviewPage->assertSee('ALI');
+        $reviewPage->assertSee('FERTILIZERS');
+
+        // Extract batchId & staged row_key from session
+        preg_match('#/invoices/bulk-upload/([^/]+)/review$#', $reviewUrl, $bm);
+        $batchId = $bm[1] ?? '';
+        $this->assertNotEmpty($batchId);
+
+        $batch = session("bulk_batches.{$batchId}");
+        $this->assertCount(1, $batch['rows']);
+        $rowKey = $batch['rows'][0]['row_key'];
+
+        // Submitting before validation is blocked and creates 0 invoices
+        $earlySub = $this->actingAs($this->regularUser)->postJson(
+            route('tenant.invoices.bulk-submit-invoice', ['batchId' => $batchId, 'uuid' => $rowKey])
+        );
+        $earlySub->assertStatus(422);
+        $this->assertEquals(0, Invoice::where('business_id', $this->business->id)->count());
+
+        // Set staged row date inside current PST month for live validation checks
+        $batch['rows'][0]['payload']['invoice_date'] = now('Asia/Karachi')->format('Y-m-d');
+        session()->put("bulk_batches.{$batchId}", $batch);
+
+        config(['services.fbr.use_simulator' => false]);
+        $this->business->update(['sandbox_token' => 'sb-bulk-token']);
+
+        // 2c. If FBR REJECTS validation, invoice STILL MUST NOT appear in `invoices` table!
+        \Illuminate\Support\Facades\Http::fake([
+            'https://gw.fbr.gov.pk/di_data/v1/di/validateinvoicedata_sb' => \Illuminate\Support\Facades\Http::response([
+                'validationResponse' => ['statusCode' => '01', 'status' => 'Invalid', 'error' => 'Invalid HS Code test'],
+            ], 200),
+        ]);
+
+        $rejResp = $this->actingAs($this->regularUser)->postJson(
+            route('tenant.invoices.bulk-validate-invoice', ['batchId' => $batchId, 'uuid' => $rowKey])
+        );
+        $rejResp->assertStatus(200)->assertJson(['valid' => false, 'state' => 'rejected']);
+        $this->assertEquals(0, Invoice::where('business_id', $this->business->id)->count());
+
+        // 2d. Once FBR VALIDATES the row, NOW it is created in `invoices` with all exact Excel fields!
+        \Illuminate\Support\Facades\Http::swap(new \Illuminate\Http\Client\Factory());
+        \Illuminate\Support\Facades\Http::fake([
+            'https://gw.fbr.gov.pk/di_data/v1/di/validateinvoicedata_sb' => \Illuminate\Support\Facades\Http::response([
+                'validationResponse' => ['statusCode' => '00', 'status' => 'Valid', 'error' => ''],
+            ], 200),
+            'https://gw.fbr.gov.pk/di_data/v1/di/postinvoicedata_sb' => \Illuminate\Support\Facades\Http::response([
+                'invoiceNumber' => 'BULK-SB-8888',
+                'validationResponse' => ['statusCode' => '00', 'status' => 'Valid', 'error' => ''],
+            ], 200),
+        ]);
+
+        $valResp = $this->actingAs($this->regularUser)->postJson(
+            route('tenant.invoices.bulk-validate-invoice', ['batchId' => $batchId, 'uuid' => $rowKey])
+        );
+        $valResp->assertStatus(200)->assertJson([
+            'valid' => true,
+            'state' => 'valid',
+            'environment' => 'sandbox',
+        ]);
+
         $excelInvoice = Invoice::with('items')
             ->where('business_id', $this->business->id)
             ->where('buyer_name', 'ALI')
@@ -212,7 +287,6 @@ class AdminPanelAndSpecificationTest extends TestCase
         $this->assertEquals('LAHORE', $excelInvoice->buyer_address);
         $this->assertEquals('registered', $excelInvoice->buyer_type);
         $this->assertEquals('standard', $excelInvoice->invoice_type);
-        $this->assertEquals('2026-12-01', $excelInvoice->invoice_date->format('Y-m-d'));
         $this->assertEquals('11:30:00', $excelInvoice->invoice_time);
         $this->assertEquals('Cash', $excelInvoice->payment_mode);
         $this->assertEquals(48000.00, (float) $excelInvoice->sales_value_excl_tax);
@@ -231,51 +305,9 @@ class AdminPanelAndSpecificationTest extends TestCase
         $this->assertEquals('1007(1)/2005', $item->sro_schedule_no);
         $this->assertEquals('1', $item->sro_item_serial);
 
-        // 2b. Open the separate Bulk Review & Validate page and verify all UI elements
-        $reviewPage = $this->actingAs($this->regularUser)->get($reviewUrl);
-        $reviewPage->assertStatus(200);
-        $reviewPage->assertSee('Bulk Invoice Upload');
-        $reviewPage->assertSee('Review &amp; Validate', false);
-        $reviewPage->assertSee('Submit to FBR');
-        $reviewPage->assertSee('Validate all with FBR');
-        $reviewPage->assertSee('Submit Valid to FBR');
-        $reviewPage->assertSee('All invoices');
-        $reviewPage->assertSee('FBR accepted / valid');
-        $reviewPage->assertSee('FBR rejected');
-        $reviewPage->assertSee('ALI');
-        $reviewPage->assertSee('FERTILIZERS');
-
-        // Extract batchId from reviewUrl and test AJAX Validate -> Submit flow
-        preg_match('#/invoices/bulk-upload/([^/]+)/review$#', $reviewUrl, $bm);
-        $batchId = $bm[1] ?? '';
-        $this->assertNotEmpty($batchId);
-
-        config(['services.fbr.use_simulator' => false]);
-        $this->business->update(['sandbox_token' => 'sb-bulk-token']);
-        \Illuminate\Support\Facades\Http::fake([
-            'https://gw.fbr.gov.pk/di_data/v1/di/validateinvoicedata_sb' => \Illuminate\Support\Facades\Http::response([
-                'validationResponse' => ['statusCode' => '00', 'status' => 'Valid', 'error' => ''],
-            ], 200),
-            'https://gw.fbr.gov.pk/di_data/v1/di/postinvoicedata_sb' => \Illuminate\Support\Facades\Http::response([
-                'invoiceNumber' => 'BULK-SB-8888',
-                'validationResponse' => ['statusCode' => '00', 'status' => 'Valid', 'error' => ''],
-            ], 200),
-        ]);
-
-        // Set date inside current PST month so FBR pre-validation passes cleanly
-        $excelInvoice->update(['invoice_date' => now('Asia/Karachi')->format('Y-m-d')]);
-
-        $valResp = $this->actingAs($this->regularUser)->postJson(
-            route('tenant.invoices.bulk-validate-invoice', ['batchId' => $batchId, 'uuid' => $excelInvoice->uuid])
-        );
-        $valResp->assertStatus(200)->assertJson([
-            'valid' => true,
-            'state' => 'valid',
-            'environment' => 'sandbox',
-        ]);
-
+        // 2e. Now submit validated invoice to FBR
         $subResp = $this->actingAs($this->regularUser)->postJson(
-            route('tenant.invoices.bulk-submit-invoice', ['batchId' => $batchId, 'uuid' => $excelInvoice->uuid])
+            route('tenant.invoices.bulk-submit-invoice', ['batchId' => $batchId, 'uuid' => $rowKey])
         );
         $subResp->assertStatus(200)->assertJson([
             'success' => true,
@@ -290,7 +322,7 @@ class AdminPanelAndSpecificationTest extends TestCase
             'fbr_invoice_number' => 'BULK-SB-8888',
         ]);
 
-        // 3. Backwards-compatible CSV upload still works seamlessly and opens review page
+        // 3. Backwards-compatible CSV upload also stages cleanly and only persists upon validation
         $csvContent = "Invoice Reference,Invoice Date,Invoice Type,Payment Mode,Buyer Name,Buyer NTN or CNIC,Buyer Province,Buyer Address,Buyer Type,HS Code,Product Description,UOM,Quantity,Unit Price,Tax Rate,Fixed or Retail Price,Discount\n" .
             "INV-BULK-TEST-1," . now('Asia/Karachi')->format('Y-m-d') . ",standard,Cash,Bulk Test Client,7654321,Punjab,Lahore,registered,0101.2100,Sample Bulk Item,NOS,2,1000,18%,0,0\n";
 
@@ -303,8 +335,23 @@ class AdminPanelAndSpecificationTest extends TestCase
             ]);
 
         $uploadResponse->assertRedirect();
-        $this->assertStringEndsWith('/review', (string) $uploadResponse->headers->get('Location'));
+        $csvReviewUrl = (string) $uploadResponse->headers->get('Location');
+        $this->assertStringEndsWith('/review', $csvReviewUrl);
         $uploadResponse->assertSessionHas('success');
+
+        // Not in DB until validated
+        $this->assertDatabaseMissing('invoices', [
+            'business_id' => $this->business->id,
+            'buyer_name' => 'Bulk Test Client',
+        ]);
+
+        preg_match('#/invoices/bulk-upload/([^/]+)/review$#', $csvReviewUrl, $cm);
+        $csvBatch = session("bulk_batches.{$cm[1]}");
+        $csvRowKey = $csvBatch['rows'][0]['row_key'];
+
+        $this->actingAs($this->regularUser)->postJson(
+            route('tenant.invoices.bulk-validate-invoice', ['batchId' => $cm[1], 'uuid' => $csvRowKey])
+        )->assertStatus(200)->assertJson(['valid' => true, 'state' => 'valid']);
 
         $this->assertDatabaseHas('invoices', [
             'business_id' => $this->business->id,

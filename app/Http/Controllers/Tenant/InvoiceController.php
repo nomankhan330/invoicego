@@ -1137,11 +1137,22 @@ class InvoiceController extends Controller
             return back()->with('error', "Bulk upload blocked: your file contains {$incomingCount} invoice(s), but you only have {$quota['remaining']} remaining out of your {$quota['limit']}/month limit ({$quota['used']} / {$quota['limit']} used; renews {$quota['renews_on']}).");
         }
 
-        $importedCount = 0;
-        $createdIds = [];
         $activeEnv = $business->getEffectiveEnvironment();
+        $stagedRows = [];
 
         foreach ($grouped as $invData) {
+            $isUnregistered = strtolower((string) ($invData['buyer_type'] ?? 'unregistered')) === 'unregistered';
+            $subtotal = 0.0;
+            $salesTax = 0.0;
+            $grandTotal = 0.0;
+
+            foreach ($invData['items'] as $it) {
+                $calc = $this->validator->calculateItemTotals($it, $isUnregistered);
+                $subtotal += (float) $calc['value_excl_tax'];
+                $salesTax += (float) $calc['sales_tax_amount'];
+                $grandTotal += (float) $calc['total_value_incl_tax'];
+            }
+
             $invoicePayload = [
                 'buyer_name' => $invData['buyer_name'],
                 'buyer_ntn_cnic' => $invData['buyer_ntn'],
@@ -1159,29 +1170,40 @@ class InvoiceController extends Controller
                 'items' => $invData['items'],
             ];
 
-            $invoice = $this->invoiceService->createInvoice($invoicePayload, $business, Auth::id());
-            $createdIds[] = $invoice->id;
-            $importedCount++;
+            $stagedRows[] = [
+                'row_key' => (string) Str::uuid(),
+                'invoice_id' => null,
+                'invoice_uuid' => null,
+                'invoice_number' => null,
+                'payload' => $invoicePayload,
+                'subtotal' => round($subtotal, 2),
+                'sales_tax' => round($salesTax, 2),
+                'grand_total' => round($grandTotal, 2),
+                'state' => 'pending',
+                'fbr_invoice_number' => null,
+                'message' => 'Pending FBR validation',
+                'errors' => [],
+            ];
         }
 
+        $parsedCount = count($stagedRows);
         $batchId = (string) Str::uuid();
         session()->put("bulk_batches.{$batchId}", [
             'business_id' => $business->id,
             'filename' => $file->getClientOriginalName(),
             'environment' => $activeEnv,
-            'invoice_ids' => $createdIds,
-            'validation_states' => [],
+            'rows' => $stagedRows,
             'created_at' => now('Asia/Karachi')->format('d M Y, h:i A'),
         ]);
 
-        $msg = "Bulk spreadsheet parsed: {$importedCount} invoice(s) ready for FBR validation and submission.";
+        $msg = "Bulk spreadsheet parsed: {$parsedCount} invoice(s) staged for FBR validation. Validated invoices will appear in your Invoices list automatically.";
 
         ActivityLog::record('bulk_invoice_upload', $msg, [
             'batch_id' => $batchId,
             'filename' => $file->getClientOriginalName(),
             'format' => $extension,
             'environment' => $activeEnv,
-            'imported_count' => $importedCount,
+            'parsed_count' => $parsedCount,
         ], $business->id);
 
         return redirect()->route('tenant.invoices.bulk-review', $batchId)->with('success', $msg);
@@ -1197,21 +1219,46 @@ class InvoiceController extends Controller
                 ->with('error', 'Bulk upload batch session not found or expired. Please upload your spreadsheet again.');
         }
 
-        $invoices = $business->invoices()
-            ->whereIn('id', $batch['invoice_ids'] ?? [])
-            ->with(['items', 'customer'])
-            ->orderBy('id')
-            ->get();
+        $rows = $batch['rows'] ?? [];
+        $createdIds = collect($rows)->pluck('invoice_id')->filter()->values()->all();
+        $dbInvoices = !empty($createdIds)
+            ? $business->invoices()->whereIn('id', $createdIds)->with(['items', 'customer'])->get()->keyBy('id')
+            : collect();
 
-        $validationStates = $batch['validation_states'] ?? [];
+        // Sync any already-created invoices with latest DB totals / FBR acceptance status
+        foreach ($rows as $idx => $row) {
+            if (!empty($row['invoice_id']) && $dbInvoices->has($row['invoice_id'])) {
+                $inv = $dbInvoices->get($row['invoice_id']);
+                $rows[$idx]['invoice_uuid'] = $inv->uuid;
+                $rows[$idx]['invoice_number'] = $inv->invoice_number;
+                $rows[$idx]['subtotal'] = (float) $inv->sales_value_excl_tax;
+                $rows[$idx]['sales_tax'] = (float) $inv->sales_tax_amount;
+                $rows[$idx]['grand_total'] = (float) $inv->total_invoice_value;
+                $rows[$idx]['payload']['buyer_name'] = $inv->buyer_name;
+                $rows[$idx]['payload']['buyer_ntn_cnic'] = $inv->buyer_ntn_cnic;
+                $rows[$idx]['payload']['buyer_province'] = $inv->buyer_province;
+                $rows[$idx]['payload']['buyer_type'] = $inv->buyer_type;
+                $rows[$idx]['payload']['invoice_date'] = $inv->invoice_date ? $inv->invoice_date->format('Y-m-d') : ($row['payload']['invoice_date'] ?? '');
+
+                if ($inv->isAccepted()) {
+                    $rows[$idx]['state'] = 'accepted';
+                    $rows[$idx]['fbr_invoice_number'] = $inv->fbr_invoice_number;
+                    $rows[$idx]['message'] = 'Accepted by FBR' . ($inv->fbr_invoice_number ? " ({$inv->fbr_invoice_number})" : '');
+                    $rows[$idx]['errors'] = [];
+                }
+            }
+        }
+
+        $batch['rows'] = $rows;
+        session()->put("bulk_batches.{$batchId}", $batch);
+
         $activeEnv = $business->getEffectiveEnvironment();
 
         return view('tenant.invoices.bulk-review', [
             'business' => $business,
             'batchId' => $batchId,
             'batch' => $batch,
-            'invoices' => $invoices,
-            'validationStates' => $validationStates,
+            'stagedRows' => $rows,
             'activeEnv' => $activeEnv,
         ]);
     }
@@ -1225,55 +1272,171 @@ class InvoiceController extends Controller
             return response()->json(['valid' => false, 'message' => 'Bulk batch session expired.', 'errors' => ['Bulk batch session expired.']], 404);
         }
 
-        $invoice = $business->invoices()
-            ->where('uuid', $uuid)
-            ->with(['customer', 'items'])
-            ->firstOrFail();
-
-        $activeEnv = $business->getEffectiveEnvironment();
-        if (!$invoice->isAccepted() && $invoice->environment !== $activeEnv) {
-            $invoice->update(['environment' => $activeEnv]);
-            $invoice->refresh();
-            $invoice->load(['customer', 'items']);
+        $rows = $batch['rows'] ?? [];
+        $rowIndex = null;
+        foreach ($rows as $idx => $r) {
+            if (($r['row_key'] ?? '') === $uuid || ($r['invoice_uuid'] ?? '') === $uuid) {
+                $rowIndex = $idx;
+                break;
+            }
         }
 
-        if ($invoice->isAccepted()) {
+        if ($rowIndex === null) {
+            return response()->json(['valid' => false, 'message' => 'Invoice row not found in this batch.', 'errors' => ['Invoice row not found in this batch.']], 404);
+        }
+
+        $row = $rows[$rowIndex];
+        $activeEnv = $business->getEffectiveEnvironment();
+
+        // Case 1: Already validated & persisted in DB -> re-validate existing DB invoice
+        if (!empty($row['invoice_id'])) {
+            $invoice = $business->invoices()->where('id', $row['invoice_id'])->with(['customer', 'items'])->first();
+            if ($invoice) {
+                if ($invoice->isAccepted()) {
+                    return response()->json([
+                        'row_key' => $row['row_key'],
+                        'invoice_uuid' => $invoice->uuid,
+                        'invoice_number' => $invoice->invoice_number,
+                        'show_url' => route('tenant.invoices.show', $invoice->uuid),
+                        'edit_url' => route('tenant.invoices.edit', $invoice->uuid),
+                        'valid' => true,
+                        'state' => 'accepted',
+                        'fbr_invoice_number' => $invoice->fbr_invoice_number,
+                        'environment' => $invoice->environment,
+                        'message' => "Already accepted by FBR ({$invoice->fbr_invoice_number}).",
+                        'errors' => [],
+                    ]);
+                }
+
+                if ($invoice->environment !== $activeEnv) {
+                    $invoice->update(['environment' => $activeEnv]);
+                    $invoice->refresh();
+                    $invoice->load(['customer', 'items']);
+                }
+
+                $result = $this->fbrService->validateWithFbr($invoice);
+                $isValid = !empty($result['valid']);
+                $state = $isValid ? 'valid' : 'rejected';
+                $errors = $result['errors'] ?? [];
+
+                $invoice->update(['fbr_validation_errors' => $isValid ? null : $errors]);
+
+                $rows[$rowIndex]['state'] = $state;
+                $rows[$rowIndex]['message'] = $result['message'] ?? ($isValid ? 'Validated by FBR.' : 'Validation failed.');
+                $rows[$rowIndex]['errors'] = $errors;
+                $batch['rows'] = $rows;
+                session()->put("bulk_batches.{$batchId}", $batch);
+
+                return response()->json([
+                    'row_key' => $row['row_key'],
+                    'invoice_uuid' => $invoice->uuid,
+                    'invoice_number' => $invoice->invoice_number,
+                    'show_url' => route('tenant.invoices.show', $invoice->uuid),
+                    'edit_url' => route('tenant.invoices.edit', $invoice->uuid),
+                    'valid' => $isValid,
+                    'state' => $state,
+                    'environment' => $invoice->environment,
+                    'message' => $rows[$rowIndex]['message'],
+                    'errors' => $errors,
+                ]);
+            }
+        }
+
+        // Case 2: Staged row NOT YET in DB -> validate with FBR first; create in `invoices` ONLY if valid!
+        $payload = $row['payload'];
+        $payload['environment'] = $activeEnv;
+
+        $preErrors = $this->validateStagedBulkRow($payload, $business);
+        if (!empty($preErrors)) {
+            $rows[$rowIndex]['state'] = 'rejected';
+            $rows[$rowIndex]['message'] = implode('; ', $preErrors);
+            $rows[$rowIndex]['errors'] = $preErrors;
+            $batch['rows'] = $rows;
+            session()->put("bulk_batches.{$batchId}", $batch);
+
             return response()->json([
-                'uuid' => $invoice->uuid,
-                'invoice_number' => $invoice->invoice_number,
-                'valid' => true,
-                'state' => 'accepted',
-                'fbr_invoice_number' => $invoice->fbr_invoice_number,
-                'environment' => $invoice->environment,
-                'message' => "Already accepted by FBR ({$invoice->fbr_invoice_number}).",
-                'errors' => [],
+                'row_key' => $row['row_key'],
+                'invoice_uuid' => null,
+                'invoice_number' => null,
+                'valid' => false,
+                'state' => 'rejected',
+                'environment' => $activeEnv,
+                'message' => $rows[$rowIndex]['message'],
+                'errors' => $preErrors,
             ]);
         }
 
-        $result = $this->fbrService->validateWithFbr($invoice);
-        $isValid = !empty($result['valid']);
-        $state = $isValid ? 'valid' : 'rejected';
-        $errors = $result['errors'] ?? [];
+        $fbrPayload = $this->buildFbrPayloadFromStaged($payload, $business);
+        $fbrCheck = $this->fbrService->validateDraftWithFbr($business, $activeEnv, $fbrPayload);
+        $isValid = !empty($fbrCheck['valid']);
+        $errors = $fbrCheck['errors'] ?? [];
 
-        $invoice->update([
-            'fbr_validation_errors' => $isValid ? null : $errors,
-        ]);
+        if (!$isValid) {
+            $rows[$rowIndex]['state'] = 'rejected';
+            $rows[$rowIndex]['message'] = $fbrCheck['message'] ?? 'Validation failed.';
+            $rows[$rowIndex]['errors'] = $errors;
+            $batch['rows'] = $rows;
+            session()->put("bulk_batches.{$batchId}", $batch);
 
-        $batch['validation_states'][$invoice->uuid] = [
-            'state' => $state,
-            'message' => $result['message'] ?? ($isValid ? 'Validated by FBR.' : 'Validation failed.'),
-            'errors' => $errors,
-        ];
+            return response()->json([
+                'row_key' => $row['row_key'],
+                'invoice_uuid' => null,
+                'invoice_number' => null,
+                'valid' => false,
+                'state' => 'rejected',
+                'environment' => $activeEnv,
+                'message' => $rows[$rowIndex]['message'],
+                'errors' => $errors,
+            ]);
+        }
+
+        // Passed FBR validation! Verify monthly quota and NOW create the real invoice in DB
+        $quota = $business->getInvoiceQuotaSummary();
+        if ($quota['reached']) {
+            $quotaErr = "Monthly invoice limit reached ({$quota['used']} / {$quota['limit']} for {$quota['period_label']}). Quota auto-renews on {$quota['renews_on']}.";
+            $rows[$rowIndex]['state'] = 'rejected';
+            $rows[$rowIndex]['message'] = $quotaErr;
+            $rows[$rowIndex]['errors'] = [$quotaErr];
+            $batch['rows'] = $rows;
+            session()->put("bulk_batches.{$batchId}", $batch);
+
+            return response()->json([
+                'row_key' => $row['row_key'],
+                'invoice_uuid' => null,
+                'invoice_number' => null,
+                'valid' => false,
+                'state' => 'rejected',
+                'environment' => $activeEnv,
+                'message' => $quotaErr,
+                'errors' => [$quotaErr],
+            ]);
+        }
+
+        $invoice = $this->invoiceService->createInvoice($payload, $business, Auth::id());
+
+        $rows[$rowIndex]['invoice_id'] = $invoice->id;
+        $rows[$rowIndex]['invoice_uuid'] = $invoice->uuid;
+        $rows[$rowIndex]['invoice_number'] = $invoice->invoice_number;
+        $rows[$rowIndex]['subtotal'] = (float) $invoice->sales_value_excl_tax;
+        $rows[$rowIndex]['sales_tax'] = (float) $invoice->sales_tax_amount;
+        $rows[$rowIndex]['grand_total'] = (float) $invoice->total_invoice_value;
+        $rows[$rowIndex]['state'] = 'valid';
+        $rows[$rowIndex]['message'] = $fbrCheck['message'] ?? 'Validated by FBR and saved to Invoices.';
+        $rows[$rowIndex]['errors'] = [];
+        $batch['rows'] = $rows;
         session()->put("bulk_batches.{$batchId}", $batch);
 
         return response()->json([
-            'uuid' => $invoice->uuid,
+            'row_key' => $row['row_key'],
+            'invoice_uuid' => $invoice->uuid,
             'invoice_number' => $invoice->invoice_number,
-            'valid' => $isValid,
-            'state' => $state,
-            'environment' => $invoice->environment,
-            'message' => $result['message'] ?? ($isValid ? 'Validation passed.' : 'Validation failed.'),
-            'errors' => $errors,
+            'show_url' => route('tenant.invoices.show', $invoice->uuid),
+            'edit_url' => route('tenant.invoices.edit', $invoice->uuid),
+            'valid' => true,
+            'state' => 'valid',
+            'environment' => $activeEnv,
+            'message' => $rows[$rowIndex]['message'],
+            'errors' => [],
         ]);
     }
 
@@ -1286,14 +1449,39 @@ class InvoiceController extends Controller
             return response()->json(['success' => false, 'message' => 'Bulk batch session expired.', 'errors' => ['Bulk batch session expired.']], 404);
         }
 
+        $rows = $batch['rows'] ?? [];
+        $rowIndex = null;
+        foreach ($rows as $idx => $r) {
+            if (($r['row_key'] ?? '') === $uuid || ($r['invoice_uuid'] ?? '') === $uuid) {
+                $rowIndex = $idx;
+                break;
+            }
+        }
+
+        if ($rowIndex === null) {
+            return response()->json(['success' => false, 'message' => 'Invoice row not found in this batch.', 'errors' => ['Invoice row not found in this batch.']], 404);
+        }
+
+        $row = $rows[$rowIndex];
+        if (empty($row['invoice_id'])) {
+            return response()->json([
+                'row_key' => $row['row_key'],
+                'success' => false,
+                'state' => $row['state'] ?? 'pending',
+                'message' => 'Please validate this invoice with FBR before submitting.',
+                'errors' => ['Please validate this invoice with FBR before submitting.'],
+            ], 422);
+        }
+
         $invoice = $business->invoices()
-            ->where('uuid', $uuid)
+            ->where('id', $row['invoice_id'])
             ->with(['customer', 'items'])
             ->firstOrFail();
 
         if ($invoice->isAccepted()) {
             return response()->json([
-                'uuid' => $invoice->uuid,
+                'row_key' => $row['row_key'],
+                'invoice_uuid' => $invoice->uuid,
                 'invoice_number' => $invoice->invoice_number,
                 'success' => true,
                 'state' => 'accepted',
@@ -1318,12 +1506,11 @@ class InvoiceController extends Controller
         $errors = $fbrResult['errors'] ?? [];
         $fbrNo = $fbrResult['fbr_invoice_number'] ?? null;
 
-        $batch['validation_states'][$invoice->uuid] = [
-            'state' => $state,
-            'fbr_invoice_number' => $fbrNo,
-            'message' => $success ? "Accepted by FBR {$envLabel}: {$fbrNo}" : ("FBR {$envLabel} rejected: " . implode('; ', $errors)),
-            'errors' => $errors,
-        ];
+        $rows[$rowIndex]['state'] = $state;
+        $rows[$rowIndex]['fbr_invoice_number'] = $fbrNo;
+        $rows[$rowIndex]['message'] = $success ? "Accepted by FBR {$envLabel}: {$fbrNo}" : ("FBR {$envLabel} rejected: " . implode('; ', $errors));
+        $rows[$rowIndex]['errors'] = $errors;
+        $batch['rows'] = $rows;
         session()->put("bulk_batches.{$batchId}", $batch);
 
         if ($success) {
@@ -1343,8 +1530,11 @@ class InvoiceController extends Controller
         }
 
         return response()->json([
-            'uuid' => $invoice->uuid,
+            'row_key' => $row['row_key'],
+            'invoice_uuid' => $invoice->uuid,
             'invoice_number' => $invoice->invoice_number,
+            'show_url' => route('tenant.invoices.show', $invoice->uuid),
+            'edit_url' => route('tenant.invoices.edit', $invoice->uuid),
             'success' => $success,
             'state' => $state,
             'fbr_invoice_number' => $fbrNo,
@@ -1352,6 +1542,117 @@ class InvoiceController extends Controller
             'message' => $success ? "Accepted by FBR {$envLabel} (FBR #: {$fbrNo})" : ("FBR {$envLabel} rejected submission."),
             'errors' => $errors,
         ]);
+    }
+
+    /**
+     * Run local FBR pre-validation rules on a staged bulk invoice payload before calling FBR API.
+     */
+    protected function validateStagedBulkRow(array $payload, \App\Models\Business $business): array
+    {
+        $errors = [];
+
+        if (!$this->validator->isCurrentMonthInPakistan($payload['invoice_date'] ?? '')) {
+            $pktNow = Carbon::now('Asia/Karachi');
+            $startOfMonth = $pktNow->copy()->startOfMonth()->format('d M Y');
+            $endOfMonth = $pktNow->copy()->endOfMonth()->format('d M Y');
+            $errors[] = "Invoices can only be dated for the current calendar month in Pakistan Standard Time ({$startOfMonth} – {$endOfMonth}).";
+        }
+
+        $cleanNtn = preg_replace('/\D/', '', (string) ($payload['buyer_ntn_cnic'] ?? ''));
+        if (!$this->validator->validateNtnCnic($cleanNtn)) {
+            $buyer = $payload['buyer_name'] ?? 'Buyer';
+            $errors[] = "Buyer '{$buyer}' must have a valid 7-digit NTN or 13-digit CNIC (got '" . ($payload['buyer_ntn_cnic'] ?? '') . "').";
+        }
+
+        $items = $payload['items'] ?? [];
+        if (empty($items)) {
+            $errors[] = 'Invoice must contain at least one line item.';
+        }
+
+        foreach ($items as $idx => $item) {
+            $lineNum = $idx + 1;
+            $cleanHs = preg_replace('/\D/', '', (string) ($item['hs_code'] ?? ''));
+            if (strlen($cleanHs) < 4) {
+                $errors[] = "Line item #{$lineNum}: HS/PCT code '" . ($item['hs_code'] ?? '') . "' is invalid. Must be at least 4 digits.";
+            }
+            if ((float) ($item['quantity'] ?? 0) <= 0) {
+                $errors[] = "Line item #{$lineNum}: Quantity must be greater than zero.";
+            }
+            if ((float) ($item['unit_price'] ?? 0) < 0) {
+                $errors[] = "Line item #{$lineNum}: Unit price cannot be negative.";
+            }
+        }
+
+        return $errors;
+    }
+
+    /**
+     * Convert a staged bulk invoice payload into the official FBR DI API v1.12 JSON format.
+     */
+    protected function buildFbrPayloadFromStaged(array $payload, \App\Models\Business $business): array
+    {
+        $invoiceTypeMap = [
+            'standard' => 'Sale Invoice',
+            'sale' => 'Sale Invoice',
+            'sale invoice' => 'Sale Invoice',
+            'debit_note' => 'Debit Note',
+            'debit note' => 'Debit Note',
+            'credit_note' => 'Credit Note',
+            'credit note' => 'Credit Note',
+        ];
+        $fbrInvoiceType = $invoiceTypeMap[strtolower((string) ($payload['invoice_type'] ?? 'standard'))] ?? 'Sale Invoice';
+        $isUnregistered = strtolower((string) ($payload['buyer_type'] ?? 'unregistered')) === 'unregistered';
+        $buyerRegType = $isUnregistered ? 'Unregistered' : 'Registered';
+
+        $uomMap = [
+            'NOS' => 'Numbers, pieces, units',
+            'PCS' => 'Numbers, pieces, units',
+            'UNIT' => 'Numbers, pieces, units',
+        ];
+
+        $fbrItems = [];
+        foreach ($payload['items'] ?? [] as $rawItem) {
+            $calc = $this->validator->calculateItemTotals($rawItem, $isUnregistered);
+            $rateFormatted = rtrim(rtrim(number_format($calc['tax_rate'], 2, '.', ''), '0'), '.') . '%';
+            $rawUom = trim((string) ($rawItem['uom'] ?? 'Numbers, pieces, units'));
+            $fbrUom = $uomMap[strtoupper($rawUom)] ?? $rawUom;
+
+            $fbrItems[] = [
+                'hsCode' => (string) ($rawItem['hs_code'] ?? ''),
+                'productDescription' => (string) ($rawItem['product_description'] ?? ''),
+                'rate' => $rateFormatted,
+                'uoM' => $fbrUom,
+                'quantity' => (float) $calc['quantity'],
+                'totalValues' => (float) $calc['total_value_incl_tax'],
+                'valueSalesExcludingST' => (float) $calc['value_excl_tax'],
+                'fixedNotifiedValueOrRetailPrice' => (float) ($calc['fixed_notified_value'] ?? 0),
+                'salesTaxApplicable' => (float) $calc['sales_tax_amount'],
+                'salesTaxWithheldAtSource' => (float) $calc['st_withheld_amount'],
+                'extraTax' => $calc['extra_tax_amount'] > 0 ? (float) $calc['extra_tax_amount'] : '',
+                'furtherTax' => (float) $calc['further_tax_amount'],
+                'sroScheduleNo' => (string) ($rawItem['sro_schedule_no'] ?? ''),
+                'fedPayable' => (float) $calc['fed_payable_amount'],
+                'discount' => (float) $calc['discount_amount'],
+                'saleType' => (string) (($rawItem['sale_type'] ?? '') !== '' ? $rawItem['sale_type'] : 'Goods at standard rate (default)'),
+                'sroItemSerialNo' => (string) ($rawItem['sro_item_serial'] ?? ''),
+            ];
+        }
+
+        return [
+            'invoiceType' => $fbrInvoiceType,
+            'invoiceDate' => Carbon::parse($payload['invoice_date'])->format('Y-m-d'),
+            'sellerNTNCNIC' => (string) $business->ntn_cnic,
+            'sellerBusinessName' => (string) $business->name,
+            'sellerProvince' => (string) ($payload['supplier_province'] ?: $business->province),
+            'sellerAddress' => (string) $business->address,
+            'buyerNTNCNIC' => (string) ($payload['buyer_ntn_cnic'] ?? ''),
+            'buyerBusinessName' => (string) ($payload['buyer_name'] ?? ''),
+            'buyerProvince' => (string) ($payload['buyer_province'] ?? ''),
+            'buyerAddress' => (string) ($payload['buyer_address'] ?? ''),
+            'buyerRegistrationType' => $buyerRegType,
+            'invoiceRefNo' => (string) ($payload['reference_invoice_no'] ?? ''),
+            'items' => $fbrItems,
+        ];
     }
 }
 
