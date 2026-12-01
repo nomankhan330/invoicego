@@ -74,30 +74,20 @@
             <table class="table table-hover align-middle mb-0">
                 <thead class="bg-light text-muted text-uppercase" style="font-size: 11px; letter-spacing: 0.05em;">
                     <tr>
-                        <th class="py-3 px-4">PCT Code</th>
-                        <th class="py-3">Commodity Description</th>
-                        <th class="py-3 text-end">Default Sales Tax</th>
-                        <th class="py-3 text-center">Status</th>
+                        <th class="py-3 px-4" style="width: 170px;">PCT Code</th>
+                        <th class="py-3 pe-4">Commodity Description</th>
                     </tr>
                 </thead>
                 <tbody>
                     @foreach ($hsCodes as $code)
                         <tr style="font-size: 13.5px;">
-                            <td class="py-3 px-4">
+                            <td class="py-3 px-4 text-nowrap">
                                 <span class="fw-bold text-primary font-monospace" style="letter-spacing: 0.03em;">
                                     {{ $code->pct_code }}
                                 </span>
                             </td>
-                            <td class="py-3 text-dark"
-                                style="max-width: 460px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap;"
-                                title="{{ $code->description }}">
+                            <td class="py-3 pe-4 text-dark" title="{{ $code->description }}">
                                 {{ $code->description }}
-                            </td>
-                            <td class="py-3 text-end fw-semibold text-dark">
-                                {{ number_format($code->default_tax_rate, 1) }}%
-                            </td>
-                            <td class="py-3 text-center">
-                                <span class="badge bg-success bg-opacity-10 text-success px-2 py-1">Active</span>
                             </td>
                         </tr>
                     @endforeach
