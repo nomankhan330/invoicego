@@ -81,6 +81,9 @@ Route::middleware(['auth', 'tenant'])->group(function () {
         Route::post('/', [InvoiceController::class, 'store'])->name('store');
         Route::get('/bulk-upload', [InvoiceController::class, 'bulkUpload'])->name('bulk-upload');
         Route::post('/bulk-upload', [InvoiceController::class, 'processBulkUpload'])->name('process-bulk-upload');
+        Route::get('/bulk-upload/{batchId}/review', [InvoiceController::class, 'bulkReview'])->name('bulk-review');
+        Route::post('/bulk-upload/{batchId}/validate/{uuid}', [InvoiceController::class, 'bulkValidateInvoice'])->name('bulk-validate-invoice');
+        Route::post('/bulk-upload/{batchId}/submit/{uuid}', [InvoiceController::class, 'bulkSubmitInvoice'])->name('bulk-submit-invoice');
         Route::get('/sample-template', [InvoiceController::class, 'downloadSampleTemplate'])->name('sample-template');
         Route::post('/validate-draft', [InvoiceController::class, 'validateDraft'])->name('validate-draft');
         Route::get('/verify-buyer', [InvoiceController::class, 'verifyBuyer'])->name('verify-buyer');

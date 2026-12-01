@@ -16,6 +16,7 @@ use App\Services\Contracts\TenantServiceInterface;
 use Carbon\Carbon;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\Auth;
+use Illuminate\Support\Str;
 
 class InvoiceController extends Controller
 {
@@ -1137,8 +1138,8 @@ class InvoiceController extends Controller
         }
 
         $importedCount = 0;
-        $submittedCount = 0;
-        $submitToFbr = $request->boolean('submit_to_fbr');
+        $createdIds = [];
+        $activeEnv = $business->getEffectiveEnvironment();
 
         foreach ($grouped as $invData) {
             $invoicePayload = [
@@ -1154,35 +1155,203 @@ class InvoiceController extends Controller
                 'payment_mode' => $invData['payment_mode'],
                 'reference_invoice_no' => $invData['ref'],
                 'invoice_type' => $invData['type'] ?: 'standard',
-                'environment' => $business->getEffectiveEnvironment(),
+                'environment' => $activeEnv,
                 'items' => $invData['items'],
             ];
 
             $invoice = $this->invoiceService->createInvoice($invoicePayload, $business, Auth::id());
+            $createdIds[] = $invoice->id;
             $importedCount++;
-
-            if ($submitToFbr) {
-                $fbrRes = $this->fbrService->submitInvoice($invoice);
-                if ($fbrRes['success']) {
-                    $submittedCount++;
-                }
-            }
         }
 
-        $msg = "Excel/CSV Bulk Import completed: {$importedCount} invoice(s) created successfully.";
-        if ($submitToFbr) {
-            $msg .= " ({$submittedCount} submitted and accepted by FBR).";
-        }
+        $batchId = (string) Str::uuid();
+        session()->put("bulk_batches.{$batchId}", [
+            'business_id' => $business->id,
+            'filename' => $file->getClientOriginalName(),
+            'environment' => $activeEnv,
+            'invoice_ids' => $createdIds,
+            'validation_states' => [],
+            'created_at' => now('Asia/Karachi')->format('d M Y, h:i A'),
+        ]);
+
+        $msg = "Bulk spreadsheet parsed: {$importedCount} invoice(s) ready for FBR validation and submission.";
 
         ActivityLog::record('bulk_invoice_upload', $msg, [
+            'batch_id' => $batchId,
             'filename' => $file->getClientOriginalName(),
             'format' => $extension,
+            'environment' => $activeEnv,
             'imported_count' => $importedCount,
-            'submitted_to_fbr' => $submitToFbr,
-            'fbr_accepted_count' => $submittedCount,
         ], $business->id);
 
-        return redirect()->route('tenant.invoices.index')->with('success', $msg);
+        return redirect()->route('tenant.invoices.bulk-review', $batchId)->with('success', $msg);
+    }
+
+    public function bulkReview(string $batchId)
+    {
+        $business = $this->tenantService->getActiveBusiness();
+        $batch = session("bulk_batches.{$batchId}");
+
+        if (!is_array($batch) || (int) ($batch['business_id'] ?? 0) !== (int) $business->id) {
+            return redirect()->route('tenant.invoices.bulk-upload')
+                ->with('error', 'Bulk upload batch session not found or expired. Please upload your spreadsheet again.');
+        }
+
+        $invoices = $business->invoices()
+            ->whereIn('id', $batch['invoice_ids'] ?? [])
+            ->with(['items', 'customer'])
+            ->orderBy('id')
+            ->get();
+
+        $validationStates = $batch['validation_states'] ?? [];
+        $activeEnv = $business->getEffectiveEnvironment();
+
+        return view('tenant.invoices.bulk-review', [
+            'business' => $business,
+            'batchId' => $batchId,
+            'batch' => $batch,
+            'invoices' => $invoices,
+            'validationStates' => $validationStates,
+            'activeEnv' => $activeEnv,
+        ]);
+    }
+
+    public function bulkValidateInvoice(Request $request, string $batchId, string $uuid)
+    {
+        $business = $this->tenantService->getActiveBusiness();
+        $batch = session("bulk_batches.{$batchId}");
+
+        if (!is_array($batch) || (int) ($batch['business_id'] ?? 0) !== (int) $business->id) {
+            return response()->json(['valid' => false, 'message' => 'Bulk batch session expired.', 'errors' => ['Bulk batch session expired.']], 404);
+        }
+
+        $invoice = $business->invoices()
+            ->where('uuid', $uuid)
+            ->with(['customer', 'items'])
+            ->firstOrFail();
+
+        $activeEnv = $business->getEffectiveEnvironment();
+        if (!$invoice->isAccepted() && $invoice->environment !== $activeEnv) {
+            $invoice->update(['environment' => $activeEnv]);
+            $invoice->refresh();
+            $invoice->load(['customer', 'items']);
+        }
+
+        if ($invoice->isAccepted()) {
+            return response()->json([
+                'uuid' => $invoice->uuid,
+                'invoice_number' => $invoice->invoice_number,
+                'valid' => true,
+                'state' => 'accepted',
+                'fbr_invoice_number' => $invoice->fbr_invoice_number,
+                'environment' => $invoice->environment,
+                'message' => "Already accepted by FBR ({$invoice->fbr_invoice_number}).",
+                'errors' => [],
+            ]);
+        }
+
+        $result = $this->fbrService->validateWithFbr($invoice);
+        $isValid = !empty($result['valid']);
+        $state = $isValid ? 'valid' : 'rejected';
+        $errors = $result['errors'] ?? [];
+
+        $invoice->update([
+            'fbr_validation_errors' => $isValid ? null : $errors,
+        ]);
+
+        $batch['validation_states'][$invoice->uuid] = [
+            'state' => $state,
+            'message' => $result['message'] ?? ($isValid ? 'Validated by FBR.' : 'Validation failed.'),
+            'errors' => $errors,
+        ];
+        session()->put("bulk_batches.{$batchId}", $batch);
+
+        return response()->json([
+            'uuid' => $invoice->uuid,
+            'invoice_number' => $invoice->invoice_number,
+            'valid' => $isValid,
+            'state' => $state,
+            'environment' => $invoice->environment,
+            'message' => $result['message'] ?? ($isValid ? 'Validation passed.' : 'Validation failed.'),
+            'errors' => $errors,
+        ]);
+    }
+
+    public function bulkSubmitInvoice(Request $request, string $batchId, string $uuid)
+    {
+        $business = $this->tenantService->getActiveBusiness();
+        $batch = session("bulk_batches.{$batchId}");
+
+        if (!is_array($batch) || (int) ($batch['business_id'] ?? 0) !== (int) $business->id) {
+            return response()->json(['success' => false, 'message' => 'Bulk batch session expired.', 'errors' => ['Bulk batch session expired.']], 404);
+        }
+
+        $invoice = $business->invoices()
+            ->where('uuid', $uuid)
+            ->with(['customer', 'items'])
+            ->firstOrFail();
+
+        if ($invoice->isAccepted()) {
+            return response()->json([
+                'uuid' => $invoice->uuid,
+                'invoice_number' => $invoice->invoice_number,
+                'success' => true,
+                'state' => 'accepted',
+                'fbr_invoice_number' => $invoice->fbr_invoice_number,
+                'environment' => $invoice->environment,
+                'message' => "Already accepted by FBR ({$invoice->fbr_invoice_number}).",
+                'errors' => [],
+            ]);
+        }
+
+        $activeEnv = $business->getEffectiveEnvironment();
+        if ($invoice->environment !== $activeEnv) {
+            $invoice->update(['environment' => $activeEnv]);
+            $invoice->refresh();
+            $invoice->load(['customer', 'items']);
+        }
+
+        $envLabel = ucfirst($invoice->environment);
+        $fbrResult = $this->fbrService->submitInvoice($invoice);
+        $success = !empty($fbrResult['success']);
+        $state = $success ? 'accepted' : 'rejected';
+        $errors = $fbrResult['errors'] ?? [];
+        $fbrNo = $fbrResult['fbr_invoice_number'] ?? null;
+
+        $batch['validation_states'][$invoice->uuid] = [
+            'state' => $state,
+            'fbr_invoice_number' => $fbrNo,
+            'message' => $success ? "Accepted by FBR {$envLabel}: {$fbrNo}" : ("FBR {$envLabel} rejected: " . implode('; ', $errors)),
+            'errors' => $errors,
+        ];
+        session()->put("bulk_batches.{$batchId}", $batch);
+
+        if ($success) {
+            ActivityLog::record('fbr_submission', "Bulk invoice {$invoice->invoice_number} submitted to FBR {$envLabel} (FBR #: {$fbrNo}).", [
+                'batch_id' => $batchId,
+                'invoice_number' => $invoice->invoice_number,
+                'environment' => $invoice->environment,
+                'fbr_invoice_number' => $fbrNo,
+            ], $business->id);
+        } else {
+            ActivityLog::record('fbr_failure', "Bulk invoice {$invoice->invoice_number} FBR {$envLabel} submission failed.", [
+                'batch_id' => $batchId,
+                'invoice_number' => $invoice->invoice_number,
+                'environment' => $invoice->environment,
+                'errors' => $errors,
+            ], $business->id);
+        }
+
+        return response()->json([
+            'uuid' => $invoice->uuid,
+            'invoice_number' => $invoice->invoice_number,
+            'success' => $success,
+            'state' => $state,
+            'fbr_invoice_number' => $fbrNo,
+            'environment' => $invoice->environment,
+            'message' => $success ? "Accepted by FBR {$envLabel} (FBR #: {$fbrNo})" : ("FBR {$envLabel} rejected submission."),
+            'errors' => $errors,
+        ]);
     }
 }
 

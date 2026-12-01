@@ -1,23 +1,100 @@
 @extends('layouts.tenant')
 
-@section('title', 'Excel Bulk Invoicing')
+@section('title', 'Bulk Invoice Upload')
+
+@push('styles')
+<style>
+    .bulk-stepper {
+        display: flex;
+        align-items: center;
+        gap: 0.6rem;
+        flex-wrap: wrap;
+        font-size: 0.84rem;
+    }
+    .bulk-step {
+        display: inline-flex;
+        align-items: center;
+        gap: 0.45rem;
+        color: #94A3B8;
+        font-weight: 500;
+    }
+    .bulk-step-num {
+        width: 22px;
+        height: 22px;
+        border-radius: 999px;
+        display: inline-flex;
+        align-items: center;
+        justify-content: center;
+        font-size: 0.74rem;
+        font-weight: 700;
+        background: #E2E8F0;
+        color: #64748B;
+    }
+    .bulk-step.is-active {
+        color: #1E50FF;
+        font-weight: 700;
+    }
+    .bulk-step.is-active .bulk-step-num {
+        background: #1E50FF;
+        color: #FFFFFF;
+    }
+    .bulk-step-sep {
+        color: #CBD5E1;
+        font-size: 0.75rem;
+    }
+</style>
+@endpush
 
 @section('content')
-<div class="d-flex justify-content-between align-items-center mb-4">
+@php
+    $isProd = $business->isProductionActive();
+    $envLabel = $isProd ? 'Production' : 'Sandbox';
+@endphp
+
+<div class="d-flex justify-content-between align-items-start flex-wrap gap-3 mb-3">
     <div>
-        <h1 class="font-display fw-bold text-dark fs-3 mb-1">Excel Bulk Invoicing</h1>
-        <div class="text-muted small">
-            Upload 10, 20 or more invoices at once using an Excel/CSV spreadsheet &middot; Fast validation and FBR fiscalization
+        <div class="d-flex align-items-center gap-2 flex-wrap">
+            <h1 class="font-display fw-bold text-dark fs-3 mb-0">Bulk Invoice Upload</h1>
+            @if ($isProd)
+                <span class="badge rounded-pill bg-success-subtle text-success border border-success-subtle px-3 py-1 fw-semibold" style="font-size: 12px;">
+                    <span class="me-1">●</span> PRODUCTION
+                </span>
+            @else
+                <span class="badge rounded-pill px-3 py-1 fw-semibold" style="font-size: 12px; background-color: #FEF3C7; color: #B45309; border: 1px solid #FDE68A;">
+                    <span class="me-1" style="color: #D97706;">●</span> SANDBOX
+                </span>
+            @endif
+        </div>
+        <div class="text-muted small mt-1">
+            Upload an Excel (.xlsx) or CSV spreadsheet to review, validate with FBR ({{ $envLabel }}), and submit multiple invoices at once.
         </div>
     </div>
     <div class="d-flex gap-2">
-        <a href="{{ route('tenant.invoices.sample-template') }}" class="btn btn-outline-success d-flex align-items-center gap-2">
-            <i class="bi bi-file-earmark-excel"></i>
-            <span>Download Excel Template (.xlsx)</span>
+        <a href="{{ route('tenant.invoices.sample-template') }}" class="btn btn-outline-secondary btn-sm px-3 py-2 d-inline-flex align-items-center gap-2 rounded-3 bg-white fw-semibold">
+            <i class="bi bi-download"></i>
+            <span>Download Template (.xlsx)</span>
         </a>
-        <a href="{{ route('tenant.invoices.index') }}" class="btn btn-ig-outline">
-            <i class="bi bi-arrow-left"></i> Back to Invoices
+        <a href="{{ route('tenant.invoices.index') }}" class="btn btn-outline-secondary btn-sm px-3 py-2 rounded-3 bg-white fw-semibold">
+            Cancel
         </a>
+    </div>
+</div>
+
+<!-- 3-Step Stepper -->
+<div class="bulk-stepper mb-4">
+    <div class="bulk-step is-active">
+        <span class="bulk-step-num">1</span>
+        <span>Upload File</span>
+    </div>
+    <span class="bulk-step-sep"><i class="bi bi-chevron-right"></i></span>
+    <div class="bulk-step">
+        <span class="bulk-step-num">2</span>
+        <span>Review &amp; Validate</span>
+    </div>
+    <span class="bulk-step-sep"><i class="bi bi-chevron-right"></i></span>
+    <div class="bulk-step">
+        <span class="bulk-step-num">3</span>
+        <span>Submit to FBR</span>
     </div>
 </div>
 
@@ -41,11 +118,11 @@
     <div class="col-lg-6">
         <div class="ig-content-card h-100">
             <div class="d-flex align-items-center gap-2 mb-3">
-                <div class="bg-success bg-opacity-10 text-success rounded-3 p-2 d-flex align-items-center justify-content-center" style="width: 40px; height: 40px;">
+                <div class="bg-primary bg-opacity-10 text-primary rounded-3 p-2 d-flex align-items-center justify-content-center" style="width: 40px; height: 40px;">
                     <i class="bi bi-cloud-arrow-up-fill fs-5"></i>
                 </div>
                 <div>
-                    <h5 class="fw-bold text-dark fs-6 mb-0">Upload Bulk Spreadsheet</h5>
+                    <h5 class="fw-bold text-dark fs-6 mb-0">Step 1: Upload Bulk Spreadsheet</h5>
                     <div class="text-muted small">Supports official InvoiceGO Excel (.xlsx) template and .csv spreadsheets</div>
                 </div>
             </div>
@@ -58,17 +135,14 @@
                     <div class="form-text small">Accepted formats: <strong>.xlsx</strong> (recommended) or <strong>.csv</strong> &middot; Maximum file size: 5 MB.</div>
                 </div>
 
-                <div class="form-check form-switch mb-4 p-3 bg-light rounded-3 border">
-                    <input class="form-check-input ms-0 me-3" type="checkbox" name="submit_to_fbr" id="submitToFbrToggle" value="1">
-                    <label class="form-check-label fw-semibold text-dark small" for="submitToFbrToggle">
-                        Automatically Submit Valid Invoices to FBR
-                        <div class="text-muted fw-normal" style="font-size: 11.5px;">If unchecked, all invoices will be safely saved as drafts for review.</div>
-                    </label>
+                <div class="p-3 bg-light rounded-3 border mb-4 small text-muted">
+                    <div class="fw-semibold text-dark mb-1"><i class="bi bi-shield-check text-primary me-1"></i> Safe 3-Step Workflow</div>
+                    After uploading, all parsed invoices open on the <strong>Review &amp; Validate</strong> screen where you can check totals, click <strong>Validate all with FBR ({{ $envLabel }})</strong>, fix any rejected rows, and then submit accepted invoices to FBR.
                 </div>
 
                 <button type="submit" class="btn btn-ig-primary w-100 py-2 d-flex align-items-center justify-content-center gap-2" @disabled(!empty($invoiceQuota['reached']))>
-                    <i class="bi {{ !empty($invoiceQuota['reached']) ? 'bi-lock-fill' : 'bi-upload' }}"></i>
-                    <span>{{ !empty($invoiceQuota['reached']) ? 'Invoice Limit Reached' : 'Process & Import Invoices' }}</span>
+                    <i class="bi {{ !empty($invoiceQuota['reached']) ? 'bi-lock-fill' : 'bi-arrow-right-circle' }}"></i>
+                    <span>{{ !empty($invoiceQuota['reached']) ? 'Invoice Limit Reached' : 'Import & Continue to Review' }}</span>
                 </button>
             </form>
         </div>
@@ -79,13 +153,13 @@
         <div class="ig-content-card h-100">
             <h5 class="fw-bold text-dark fs-6 mb-3">How Bulk Invoicing Works</h5>
             <ol class="text-muted small ps-3 mb-4" style="line-height: 1.8;">
-                <li><strong class="text-dark">Download:</strong> Click <a href="{{ route('tenant.invoices.sample-template') }}" class="text-primary fw-semibold">Download Excel Template (.xlsx)</a> to get the official InvoiceGO Bulk Sale Invoice workbook (includes built-in FBR dropdown lists).</li>
+                <li><strong class="text-dark">Download:</strong> Click <a href="{{ route('tenant.invoices.sample-template') }}" class="text-primary fw-semibold">Download Template (.xlsx)</a> to get the official InvoiceGO Bulk Sale Invoice workbook (includes built-in FBR dropdown lists).</li>
                 <li><strong class="text-dark">Fill Data:</strong> Enter one row per invoice starting from Row 4 (keep Rows 1–3 headers intact). To add multiple items to the same invoice, leave the Buyer columns blank on the next row.</li>
-                <li><strong class="text-dark">Upload & Validate:</strong> Upload the saved <code class="text-primary">.xlsx</code> file directly (no need to convert to CSV) and click Process &amp; Import.</li>
+                <li><strong class="text-dark">Review, Validate &amp; Submit:</strong> Upload the <code class="text-primary">.xlsx</code> file to inspect all invoices, run <strong>Validate all with FBR</strong>, and then submit valid invoices to FBR ({{ $envLabel }}).</li>
             </ol>
 
             <h6 class="fw-bold text-dark small mb-2">Official Excel Template Columns (A – Y):</h6>
-            <div class="table-responsive" style="max-height: 320px; overflow-y: auto;">
+            <div class="table-responsive" style="max-height: 300px; overflow-y: auto;">
                 <table class="table table-sm table-bordered small text-muted mb-0" style="font-size: 11.5px;">
                     <thead class="table-light sticky-top">
                         <tr>
@@ -122,4 +196,3 @@
     </div>
 </div>
 @endsection
-
