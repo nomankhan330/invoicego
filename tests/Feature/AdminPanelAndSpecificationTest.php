@@ -730,5 +730,30 @@ class AdminPanelAndSpecificationTest extends TestCase
         \Illuminate\Support\Facades\Http::assertSent(fn ($req) => $req->url() === 'https://gw.fbr.gov.pk/di_data/v1/di/postinvoicedata'
             && ($req['items'][0]['saleType'] ?? '') === 'Exempt Goods'
             && ($req['items'][0]['rate'] ?? '') === 'Exempt');
+
+        // 5. Verify PDF print view displays official FBR logo and clean 2-heading sub-row
+        $exemptInvoice = Invoice::where('business_id', $this->business->id)
+            ->where('buyer_name', 'SHOUKAT')
+            ->latest('id')
+            ->first();
+        $this->assertNotNull($exemptInvoice);
+
+        $printRes = $this->actingAs($this->regularUser)
+            ->withSession(['active_business_id' => $this->business->id])
+            ->get(route('tenant.invoices.print', $exemptInvoice->uuid));
+
+        $printRes->assertStatus(200);
+        $printRes->assertSee('fbr-digital-invoicing-logo.jpg');
+        $printRes->assertSee('Sale Type:');
+        $printRes->assertSee('Exempt Goods');
+        $printRes->assertSee('Tax Rate:');
+        $printRes->assertSee('Exempt');
+        $printRes->assertSee('SRO #:');
+        $printRes->assertSee('6th Schd Table I');
+        $printRes->assertSee('Item S. No:');
+        $printRes->assertSee('166');
+        $printRes->assertDontSee('Taxable Value:');
+        $printRes->assertDontSee('F.Tax:');
+        $printRes->assertDontSee('Total + Tax:');
     }
 }

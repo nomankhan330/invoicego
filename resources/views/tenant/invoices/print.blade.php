@@ -213,31 +213,28 @@
                             {{ number_format($item->value_excl_tax - $item->discount_amount, 2) }}
                         </td>
                     </tr>
-                    <!-- Row 2: Sub-row for Detailed Tax Breakdown -->
+                    <!-- Row 2: Clean 2-Heading Sale Type / Tax Rate & SRO / Item S. No Breakdown -->
+                    @php
+                        $displayRate = \App\Services\FbrIntegrationService::resolveFbrRateString($item->sale_type, $item->tax_rate);
+                        $displaySro = $item->sro_schedule_no ?: 'N/A';
+                        $displaySerial = $item->sro_item_serial ?: 'N/A';
+                    @endphp
                     <tr style="font-size: 10.5px; background-color: #F8FAFC; border-bottom: 2px solid #CBD5E1;">
                         <td colspan="9" class="py-2 px-3">
-                            <div class="d-flex align-items-center justify-content-between flex-wrap gap-2 text-secondary">
-                                <div><span class="text-muted">Sale Type:</span> <strong class="text-dark">{{ $item->sale_type ?: 'Standard' }}</strong></div>
-                                <div><span class="text-muted">SRO #:</span> <strong class="text-dark">{{ $item->sro_schedule_no ?: 'N/A' }}</strong></div>
+                            <div class="d-flex align-items-center justify-content-between flex-wrap gap-3 text-secondary">
                                 <div>
-                                    <span class="text-muted">Taxable Value:</span>
-                                    <strong class="text-dark">
-                                        @if (($item->fixed_notified_value ?? $item->retail_price) > 0)
-                                            MSRP {{ number_format($item->fixed_notified_value ?? $item->retail_price, 2) }} &times; {{ (int)$item->quantity }} = {{ number_format(($item->fixed_notified_value ?? $item->retail_price) * $item->quantity, 2) }}
-                                        @else
-                                            {{ number_format($item->value_excl_tax, 2) }}
-                                        @endif
-                                    </strong>
+                                    <span class="text-muted">Sale Type:</span>
+                                    <strong class="text-dark">{{ $item->sale_type ?: 'Goods at Standard Rate (Default)' }}</strong>
+                                    <span class="mx-2 text-muted">|</span>
+                                    <span class="text-muted">Tax Rate:</span>
+                                    <strong class="text-dark">{{ $displayRate }}</strong>
                                 </div>
-                                <div><span class="text-muted">GST:</span> <strong class="text-dark">{{ (float)$item->tax_rate }}% &nbsp; {{ number_format($item->sales_tax_amount, 2) }}</strong></div>
-                                <div><span class="text-muted">F.Tax:</span> <strong class="text-dark">{{ (float)$item->further_tax_rate }}% &nbsp; {{ number_format($item->further_tax_amount, 2) }}</strong></div>
-                                <div><span class="text-muted">FED:</span> <strong class="text-dark">{{ number_format($item->fed_payable_amount ?? 0, 2) }}</strong></div>
-                                <div><span class="text-muted">Extra:</span> <strong class="text-dark">{{ number_format($item->extra_tax_amount ?? 0, 2) }}</strong></div>
-                                <div class="px-2 py-1 rounded" style="background-color: #DCFCE7; color: #15803D; font-weight: 700;">
-                                    Total Tax: {{ number_format($item->sales_tax_amount + $item->further_tax_amount + ($item->extra_tax_amount ?? 0) + ($item->fed_payable_amount ?? 0), 2) }}
-                                </div>
-                                <div class="px-2 py-1 rounded" style="background-color: #DBEAFE; color: #1E40AF; font-weight: 800;">
-                                    Total + Tax: {{ number_format($item->total_value_incl_tax, 2) }}
+                                <div>
+                                    <span class="text-muted">SRO #:</span>
+                                    <strong class="text-dark">{{ $displaySro }}</strong>
+                                    <span class="mx-2 text-muted">|</span>
+                                    <span class="text-muted">Item S. No:</span>
+                                    <strong class="text-dark">{{ $displaySerial }}</strong>
                                 </div>
                             </div>
                         </td>
@@ -264,11 +261,9 @@
                                 $qrPayload = $invoice->fbr_qr_code ?: ('https://e.fbr.gov.pk/es/VerifyInvoice.aspx?fbr_inv_no=' . urlencode($invoice->fbr_invoice_number));
                                 $qrUrl = "https://api.qrserver.com/v1/create-qr-code/?size=130x130&data=" . urlencode($qrPayload);
                             @endphp
-                            <img src="{{ $qrUrl }}" alt="FBR QR Code" width="110" height="110" style="border: 1px solid #CBD5E1; padding: 2px; border-radius: 4px;">
-                            <div class="ms-2 text-center" style="border: 1px solid #3B82F6; border-radius: 6px; padding: 8px 4px; background: #EFF6FF; width: 90px;">
-                                <div style="font-weight: 900; font-size: 14px; color: #1E40AF; line-height: 1;">FBR</div>
-                                <div style="font-weight: 800; font-size: 9.5px; color: #2563EB; letter-spacing: 0.5px;">DIGITAL</div>
-                                <div style="font-size: 7px; color: #475569; text-transform: uppercase;">INVOICING SYSTEM</div>
+                            <img src="{{ $qrUrl }}" alt="FBR QR Code" width="106" height="106" style="border: 1px solid #CBD5E1; padding: 2px; border-radius: 4px;">
+                            <div class="ms-2 d-flex align-items-center justify-content-center" style="width: 96px;">
+                                <img src="{{ asset('images/fbr-digital-invoicing-logo.jpg') }}" alt="FBR Digital Invoicing System" style="width: 96px; height: auto; max-height: 106px; object-fit: contain; display: block;">
                             </div>
                         </div>
                         <div class="text-center">

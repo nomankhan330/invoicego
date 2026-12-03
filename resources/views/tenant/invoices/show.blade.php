@@ -150,7 +150,7 @@
                         <td class="py-2 text-end">{{ number_format($item->quantity, 2) }}</td>
                         <td class="py-2">{{ $item->uom }}</td>
                         <td class="py-2 text-end">Rs {{ number_format($item->unit_price, 2) }}</td>
-                        <td class="py-2 text-end">{{ number_format($item->tax_rate, 1) }}%</td>
+                        <td class="py-2 text-end">{{ \App\Services\FbrIntegrationService::resolveFbrRateString($item->sale_type, $item->tax_rate) }}</td>
                         <td class="py-2 text-end">Rs {{ number_format($item->sales_tax_amount, 2) }}</td>
                         <td class="py-2 text-end">Rs {{ number_format($item->further_tax_amount, 2) }}</td>
                         <td class="py-2 text-end px-3 fw-bold">Rs {{ number_format($item->total_value_incl_tax, 2) }}</td>
