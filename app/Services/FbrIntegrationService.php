@@ -1157,9 +1157,7 @@ class FbrIntegrationService implements FbrIntegrationServiceInterface
 
         $items = [];
         foreach ($invoice->items as $item) {
-            $rateStr = is_numeric($item->tax_rate)
-                ? rtrim(rtrim(number_format((float) $item->tax_rate, 2, '.', ''), '0'), '.') . '%'
-                : (string) ($item->tax_rate ?: '18%');
+            $rateStr = self::resolveFbrRateString($item->sale_type, $item->tax_rate);
 
             $uomMap = [
                 'NOS' => 'Numbers, pieces, units',
@@ -1211,6 +1209,35 @@ class FbrIntegrationService implements FbrIntegrationServiceInterface
         }
 
         return $payload;
+    }
+
+    /**
+     * Resolve the exact FBR DI API v1.12 `rate` string for a line item.
+     * Ensures Exempt Goods always transmit "Exempt" (never "0%"), preserves special
+     * FBR tariff labels (e.g. "DTRE", "Rs.200", compound rates), and formats percentages cleanly.
+     */
+    public static function resolveFbrRateString(?string $saleType, mixed $taxRate, ?string $rawTaxRate = null): string
+    {
+        $saleTypeNorm = strtolower(trim((string) $saleType));
+        $raw = trim((string) ($rawTaxRate ?? ''));
+
+        if (str_contains($saleTypeNorm, 'exempt') || strcasecmp($raw, 'Exempt') === 0) {
+            return 'Exempt';
+        }
+
+        if ($raw !== '' && !is_numeric($raw) && !preg_match('/^[0-9]+(?:\.[0-9]+)?\s*%$/', $raw)) {
+            return $raw;
+        }
+
+        if (is_numeric($taxRate)) {
+            return rtrim(rtrim(number_format((float) $taxRate, 2, '.', ''), '0'), '.') . '%';
+        }
+
+        if ($raw !== '') {
+            return $raw;
+        }
+
+        return '18%';
     }
 
     /**

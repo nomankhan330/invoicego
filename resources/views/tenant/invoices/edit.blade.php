@@ -844,7 +844,22 @@ document.addEventListener('DOMContentLoaded', function () {
             plugins: ['dropdown_input'],
             create: false,
             placeholder: 'Choose Sale Type...',
-            closeAfterSelect: true
+            closeAfterSelect: true,
+            onChange: function (val) {
+                const lower = (val || '').toLowerCase();
+                if (lower.includes('exempt')) {
+                    if (taxTs) taxTs.setValue('Exempt');
+                    const applyCb = card.querySelector('.item-apply-further');
+                    if (applyCb) applyCb.checked = false;
+                } else if (lower.includes('zero-rate') || lower.includes('zero rate')) {
+                    if (taxTs) taxTs.setValue('0.00%');
+                    const applyCb = card.querySelector('.item-apply-further');
+                    if (applyCb) applyCb.checked = false;
+                } else if (lower.includes('dtre')) {
+                    if (taxTs) taxTs.setValue('DTRE');
+                }
+                recalculateCard(card);
+            }
         });
 
         const hsTs = new TomSelect(hsSelect, {

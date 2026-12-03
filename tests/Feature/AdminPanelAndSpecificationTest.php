@@ -688,5 +688,47 @@ class AdminPanelAndSpecificationTest extends TestCase
 
         \Illuminate\Support\Facades\Http::assertSent(fn ($req) => $req->url() === 'https://gw.fbr.gov.pk/di_data/v1/di/validateinvoicedata' && $req->hasHeader('Authorization', 'Bearer prod-token-999') && !isset($req['scenarioId']));
         \Illuminate\Support\Facades\Http::assertSent(fn ($req) => $req->url() === 'https://gw.fbr.gov.pk/di_data/v1/di/postinvoicedata' && $req->hasHeader('Authorization', 'Bearer prod-token-999') && !isset($req['scenarioId']));
+
+        // 4. Exempt Goods in Production MUST transmit rate="Exempt" (never "0%") on both Validate & Submit
+        $exemptPayload = [
+            'invoice_type' => 'Sale Invoice',
+            'invoice_date' => now('Asia/Karachi')->format('Y-m-d'),
+            'buyer_name' => 'SHOUKAT',
+            'buyer_ntn_cnic' => '3530207028845',
+            'buyer_province' => 'Punjab',
+            'buyer_address' => 'OKARA',
+            'buyer_type' => 'unregistered',
+            'items' => [[
+                'sale_type' => 'Exempt Goods',
+                'hs_code' => '3102.1000',
+                'product_description' => 'FERTILIZER',
+                'uom' => 'KG',
+                'quantity' => 1,
+                'unit_price' => 100,
+                'tax_rate' => 'Exempt',
+                'cancel_further_tax' => '1',
+                'sro_schedule_no' => '6th Schd Table I',
+                'sro_item_serial' => '166',
+            ]],
+        ];
+
+        $this->actingAs($this->regularUser)
+            ->withSession(['active_business_id' => $this->business->id])
+            ->postJson(route('tenant.invoices.validate-draft'), $exemptPayload)
+            ->assertStatus(200)
+            ->assertJson(['valid' => true, 'environment' => 'production']);
+
+        $this->actingAs($this->regularUser)
+            ->withSession(['active_business_id' => $this->business->id])
+            ->post(route('tenant.invoices.store'), array_merge($exemptPayload, ['submit_to_fbr' => '1']))
+            ->assertRedirect();
+
+        \Illuminate\Support\Facades\Http::assertSent(fn ($req) => $req->url() === 'https://gw.fbr.gov.pk/di_data/v1/di/validateinvoicedata'
+            && ($req['items'][0]['saleType'] ?? '') === 'Exempt Goods'
+            && ($req['items'][0]['rate'] ?? '') === 'Exempt');
+
+        \Illuminate\Support\Facades\Http::assertSent(fn ($req) => $req->url() === 'https://gw.fbr.gov.pk/di_data/v1/di/postinvoicedata'
+            && ($req['items'][0]['saleType'] ?? '') === 'Exempt Goods'
+            && ($req['items'][0]['rate'] ?? '') === 'Exempt');
     }
 }

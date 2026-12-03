@@ -402,32 +402,19 @@ class InvoiceController extends Controller
         if (!$isDraftAction) {
             $buyerName = $validated['buyer_name'] ?? 'Buyer';
             $ntnDigits = preg_replace('/\D/', '', $validated['buyer_ntn_cnic'] ?? '');
-            $customer = $business->customers()
-                ->when(!empty($validated['customer_id']), fn ($q) => $q->where('id', $validated['customer_id']))
-                ->when(!empty($ntnDigits), fn ($q) => $q->orWhere('ntn_cnic', $ntnDigits))
-                ->first();
-
-            if ((($customer && $customer->registration_type === 'registered') || strlen($ntnDigits) === 7) && $validated['buyer_type'] === 'unregistered') {
-                return back()->withInput()->withErrors([
-                    'buyer_type' => "{$buyerName} with Registered Error: Buyer has a registered NTN profile. Please select 'Registered'.",
-                ]);
+            $customer = null;
+            if (!empty($validated['customer_id']) || !empty($ntnDigits)) {
+                $customer = $business->customers()
+                    ->where(function ($q) use ($validated, $ntnDigits) {
+                        if (!empty($validated['customer_id'])) {
+                            $q->where('id', $validated['customer_id']);
+                        }
+                        if (!empty($ntnDigits)) {
+                            $q->orWhere('ntn_cnic', $ntnDigits);
+                        }
+                    })
+                    ->first();
             }
-
-            if (($customer && $customer->registration_type === 'unregistered' && strlen($ntnDigits) === 13) && $validated['buyer_type'] === 'registered') {
-                return back()->withInput()->withErrors([
-                    'buyer_type' => "{$buyerName} with Unregistered Error: Buyer is unregistered in FBR ATL. Please select 'Unregistered'.",
-                ]);
-            }
-        }
-
-        // Registered / Unregistered validation check
-        if (!$isDraftAction) {
-            $buyerName = $validated['buyer_name'] ?? 'Buyer';
-            $ntnDigits = preg_replace('/\D/', '', $validated['buyer_ntn_cnic'] ?? '');
-            $customer = $business->customers()
-                ->when(!empty($validated['customer_id']), fn ($q) => $q->where('id', $validated['customer_id']))
-                ->when(!empty($ntnDigits), fn ($q) => $q->orWhere('ntn_cnic', $ntnDigits))
-                ->first();
 
             if ((($customer && $customer->registration_type === 'registered') || strlen($ntnDigits) === 7) && $validated['buyer_type'] === 'unregistered') {
                 return back()->withInput()->withErrors([
@@ -541,10 +528,19 @@ class InvoiceController extends Controller
 
         $ntn = preg_replace('/\D/', '', $validated['buyer_ntn_cnic'] ?? '');
         $buyerName = $validated['buyer_name'] ?? 'Buyer';
-        $customer = $business->customers()
-            ->when(!empty($validated['customer_id']), fn ($q) => $q->where('id', $validated['customer_id']))
-            ->when(!empty($ntn), fn ($q) => $q->orWhere('ntn_cnic', $ntn))
-            ->first();
+        $customer = null;
+        if (!empty($validated['customer_id']) || !empty($ntn)) {
+            $customer = $business->customers()
+                ->where(function ($q) use ($validated, $ntn) {
+                    if (!empty($validated['customer_id'])) {
+                        $q->where('id', $validated['customer_id']);
+                    }
+                    if (!empty($ntn)) {
+                        $q->orWhere('ntn_cnic', $ntn);
+                    }
+                })
+                ->first();
+        }
 
         if ((($customer && $customer->registration_type === 'registered') || strlen($ntn) === 7) && strtolower($validated['buyer_type']) === 'unregistered') {
             $errors[] = "{$buyerName} with Registered Error: Buyer has a registered NTN profile. Please select 'Registered'.";
@@ -605,9 +601,12 @@ class InvoiceController extends Controller
 
         $fbrItems = [];
         foreach ($validated['items'] as $rawItem) {
-            $taxRateStr = (string) ($rawItem['tax_rate'] ?? '18%');
+            $taxRateStr = trim((string) ($rawItem['tax_rate'] ?? '18%'));
+            $saleTypeStr = (string) (($rawItem['sale_type'] ?? '') !== '' ? $rawItem['sale_type'] : 'Goods at standard rate (default)');
             $taxNum = 0.0;
-            if (preg_match('/^([0-9]+(?:\.[0-9]+)?)\s*%/i', $taxRateStr, $m)) {
+            if (stripos($saleTypeStr, 'exempt') !== false || strcasecmp($taxRateStr, 'Exempt') === 0) {
+                $taxNum = 0.0;
+            } elseif (preg_match('/^([0-9]+(?:\.[0-9]+)?)\s*%/i', $taxRateStr, $m)) {
                 $taxNum = (float) $m[1];
             } elseif (is_numeric($taxRateStr)) {
                 $taxNum = (float) $taxRateStr;
@@ -615,7 +614,7 @@ class InvoiceController extends Controller
             $rawItem['tax_rate'] = $taxNum;
 
             $calc = $this->validator->calculateItemTotals($rawItem, $isUnregistered);
-            $rateFormatted = rtrim(rtrim(number_format($calc['tax_rate'], 2, '.', ''), '0'), '.') . '%';
+            $rateFormatted = \App\Services\FbrIntegrationService::resolveFbrRateString($saleTypeStr, $calc['tax_rate'], $taxRateStr);
             $rawUom = trim((string) ($rawItem['uom'] ?? 'Numbers, pieces, units'));
             $fbrUom = $uomMap[strtoupper($rawUom)] ?? $rawUom;
 
@@ -635,7 +634,7 @@ class InvoiceController extends Controller
                 'sroScheduleNo' => (string) ($rawItem['sro_schedule_no'] ?? ''),
                 'fedPayable' => (float) $calc['fed_payable_amount'],
                 'discount' => (float) $calc['discount_amount'],
-                'saleType' => (string) (($rawItem['sale_type'] ?? '') !== '' ? $rawItem['sale_type'] : 'Goods at standard rate (default)'),
+                'saleType' => $saleTypeStr,
                 'sroItemSerialNo' => (string) ($rawItem['sro_item_serial'] ?? ''),
             ];
         }
@@ -888,10 +887,19 @@ class InvoiceController extends Controller
         if (!$isDraftAction) {
             $buyerName = $validated['buyer_name'] ?? 'Buyer';
             $ntnDigits = preg_replace('/\D/', '', $validated['buyer_ntn_cnic'] ?? '');
-            $customer = $business->customers()
-                ->when(!empty($validated['customer_id']), fn ($q) => $q->where('id', $validated['customer_id']))
-                ->when(!empty($ntnDigits), fn ($q) => $q->orWhere('ntn_cnic', $ntnDigits))
-                ->first();
+            $customer = null;
+            if (!empty($validated['customer_id']) || !empty($ntnDigits)) {
+                $customer = $business->customers()
+                    ->where(function ($q) use ($validated, $ntnDigits) {
+                        if (!empty($validated['customer_id'])) {
+                            $q->where('id', $validated['customer_id']);
+                        }
+                        if (!empty($ntnDigits)) {
+                            $q->orWhere('ntn_cnic', $ntnDigits);
+                        }
+                    })
+                    ->first();
+            }
 
             if ((($customer && $customer->registration_type === 'registered') || strlen($ntnDigits) === 7) && $validated['buyer_type'] === 'unregistered') {
                 return back()->withInput()->withErrors([
@@ -1629,8 +1637,13 @@ class InvoiceController extends Controller
 
         $fbrItems = [];
         foreach ($payload['items'] ?? [] as $rawItem) {
+            $saleTypeStr = (string) (($rawItem['sale_type'] ?? '') !== '' ? $rawItem['sale_type'] : 'Goods at standard rate (default)');
             $calc = $this->validator->calculateItemTotals($rawItem, $isUnregistered);
-            $rateFormatted = rtrim(rtrim(number_format($calc['tax_rate'], 2, '.', ''), '0'), '.') . '%';
+            $rateFormatted = \App\Services\FbrIntegrationService::resolveFbrRateString(
+                $saleTypeStr,
+                $calc['tax_rate'],
+                $rawItem['tax_rate_label'] ?? null
+            );
             $rawUom = trim((string) ($rawItem['uom'] ?? 'Numbers, pieces, units'));
             $fbrUom = $uomMap[strtoupper($rawUom)] ?? $rawUom;
 
@@ -1650,7 +1663,7 @@ class InvoiceController extends Controller
                 'sroScheduleNo' => (string) ($rawItem['sro_schedule_no'] ?? ''),
                 'fedPayable' => (float) $calc['fed_payable_amount'],
                 'discount' => (float) $calc['discount_amount'],
-                'saleType' => (string) (($rawItem['sale_type'] ?? '') !== '' ? $rawItem['sale_type'] : 'Goods at standard rate (default)'),
+                'saleType' => $saleTypeStr,
                 'sroItemSerialNo' => (string) ($rawItem['sro_item_serial'] ?? ''),
             ];
         }

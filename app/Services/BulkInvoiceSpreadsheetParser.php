@@ -229,7 +229,10 @@ class BulkInvoiceSpreadsheetParser
             $unitPrice = $this->parseNonNegativeFloat($unitPriceRaw, 0.0);
             $valueExclTax = round($quantity * $unitPrice, 2);
 
-            $taxRate = $this->parsePercentage($this->cellMeta($row, $colMap['tax_rate'] ?? null), 18.0);
+            $taxRateMeta = $this->cellMeta($row, $colMap['tax_rate'] ?? null);
+            $rawTaxRateLabel = trim((string) ($taxRateMeta['raw'] ?? ''));
+            $isExemptSale = stripos($saleType, 'exempt') !== false || strcasecmp($rawTaxRateLabel, 'Exempt') === 0;
+            $taxRate = $isExemptSale ? 0.0 : $this->parsePercentage($taxRateMeta, 18.0);
             $discount = $this->parseNonNegativeFloat($this->cellRaw($row, $colMap['discount'] ?? null), 0.0);
             $salesTaxRaw = $this->parseNonNegativeFloat($this->cellRaw($row, $colMap['sales_tax'] ?? null), 0.0);
 
@@ -263,11 +266,11 @@ class BulkInvoiceSpreadsheetParser
                     $furtherTaxRate = 0.0;
                     $cancelFurtherTax = true;
                 }
-            } elseif (!$hasFurtherTaxColumn && $invBuyerType === 'unregistered') {
+            } elseif (!$isExemptSale && !$hasFurtherTaxColumn && $invBuyerType === 'unregistered') {
                 // Legacy CSV without Further Tax column defaults unregistered buyers to 4%
                 $furtherTaxRate = 4.00;
                 $cancelFurtherTax = false;
-            } elseif ($hasFurtherTaxColumn && $invBuyerType === 'unregistered') {
+            } elseif (!$isExemptSale && $hasFurtherTaxColumn && $invBuyerType === 'unregistered') {
                 // Blank Further Tax cell on unregistered buyer defaults to 4%
                 $furtherTaxRate = 4.00;
                 $cancelFurtherTax = false;
@@ -286,6 +289,7 @@ class BulkInvoiceSpreadsheetParser
                 'quantity' => $quantity,
                 'unit_price' => $unitPrice,
                 'tax_rate' => $taxRate,
+                'tax_rate_label' => $isExemptSale ? 'Exempt' : ($rawTaxRateLabel !== '' ? $rawTaxRateLabel : null),
                 'retail_price' => $fixedRetailPerUnit,
                 'fixed_notified_value' => $fixedRetailPerUnit,
                 'discount_amount' => $discount,
@@ -848,6 +852,10 @@ class BulkInvoiceSpreadsheetParser
         $raw = trim((string) ($cellMeta['raw'] ?? ''));
         if ($raw === '') {
             return $default;
+        }
+
+        if (strcasecmp($raw, 'Exempt') === 0 || strcasecmp($raw, 'DTRE') === 0) {
+            return 0.0;
         }
 
         if (str_contains($raw, '%')) {
