@@ -748,10 +748,12 @@ class AdminPanelAndSpecificationTest extends TestCase
         $printRes->assertSee('Exempt Goods');
         $printRes->assertSee('Tax Rate:');
         $printRes->assertSee('Exempt');
+        $printRes->assertSee('Fixed / Retail Price:');
         $printRes->assertSee('SRO #:');
         $printRes->assertSee('6th Schd Table I');
         $printRes->assertSee('Item S. No:');
         $printRes->assertSee('166');
+        $printRes->assertDontSee('Amount Due');
         $printRes->assertDontSee('Taxable Value:');
         $printRes->assertDontSee('F.Tax:');
         $printRes->assertDontSee('Total + Tax:');

@@ -213,9 +213,10 @@
                             {{ number_format($item->value_excl_tax - $item->discount_amount, 2) }}
                         </td>
                     </tr>
-                    <!-- Row 2: Clean 2-Heading Sale Type / Tax Rate & SRO / Item S. No Breakdown -->
+                    <!-- Row 2: Clean 2-Heading Sale Type / Tax Rate / Fixed-Retail & SRO / Item S. No Breakdown -->
                     @php
                         $displayRate = \App\Services\FbrIntegrationService::resolveFbrRateString($item->sale_type, $item->tax_rate);
+                        $displayFixedRetail = (float) ($item->fixed_notified_value ?? $item->retail_price ?? 0);
                         $displaySro = $item->sro_schedule_no ?: 'N/A';
                         $displaySerial = $item->sro_item_serial ?: 'N/A';
                     @endphp
@@ -228,6 +229,9 @@
                                     <span class="mx-2 text-muted">|</span>
                                     <span class="text-muted">Tax Rate:</span>
                                     <strong class="text-dark">{{ $displayRate }}</strong>
+                                    <span class="mx-2 text-muted">|</span>
+                                    <span class="text-muted">Fixed / Retail Price:</span>
+                                    <strong class="text-dark">{{ number_format($displayFixedRetail, 2) }}</strong>
                                 </div>
                                 <div>
                                     <span class="text-muted">SRO #:</span>
@@ -315,15 +319,9 @@
                 </table>
 
                 <!-- Solid Blue Grand Total Bar -->
-                <div class="d-flex justify-content-between align-items-center px-3 py-2 rounded mb-2" style="background-color: #0F3B82; color: #FFFFFF;">
+                <div class="d-flex justify-content-between align-items-center px-3 py-2 rounded" style="background-color: #0F3B82; color: #FFFFFF;">
                     <span style="font-size: 13.5px; font-weight: 700;">Grand Total</span>
                     <span style="font-size: 15.5px; font-weight: 800;">Rs {{ number_format($invoice->total_invoice_value, 2) }}</span>
-                </div>
-
-                <!-- Soft Red Amount Due Bar -->
-                <div class="d-flex justify-content-between align-items-center px-3 py-2 rounded" style="background-color: #FEE2E2; color: #DC2626;">
-                    <span style="font-size: 13px; font-weight: 700;">Amount Due</span>
-                    <span style="font-size: 14.5px; font-weight: 800;">Rs {{ number_format($invoice->net_receivable_amount ?: $invoice->total_invoice_value, 2) }}</span>
                 </div>
             </div>
         </div>
