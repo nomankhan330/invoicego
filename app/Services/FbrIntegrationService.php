@@ -1180,7 +1180,7 @@ class FbrIntegrationService implements FbrIntegrationServiceInterface
                 'salesTaxWithheldAtSource' => (float) ($item->st_withheld_amount ?? 0),
                 'extraTax' => ((float) ($item->extra_tax_amount ?? 0)) > 0 ? (float) $item->extra_tax_amount : '',
                 'furtherTax' => (float) ($item->further_tax_amount ?? 0),
-                'sroScheduleNo' => (string) ($item->sro_schedule_no ?? ''),
+                'sroScheduleNo' => self::normalizeSroScheduleNo($item->sro_schedule_no, $item->sale_type),
                 'fedPayable' => (float) ($item->fed_payable_amount ?? 0),
                 'discount' => (float) ($item->discount_amount ?? 0),
                 'saleType' => (string) ($item->sale_type ?: 'Goods at standard rate (default)'),
@@ -1238,6 +1238,31 @@ class FbrIntegrationService implements FbrIntegrationServiceInterface
         }
 
         return '18%';
+    }
+
+    /**
+     * Normalize common shorthand schedule labels to FBR's exact official `srO_DESC` strings
+     * (per /pdi/v1/SroSchedule) so users don't hit Code 0077.
+     */
+    public static function normalizeSroScheduleNo(?string $sro, ?string $saleType = null): string
+    {
+        $clean = trim((string) ($sro ?? ''));
+        if ($clean === '') {
+            return '';
+        }
+
+        $map = [
+            '6th schedule' => '6th Schd Table I',
+            'sixth schedule' => '6th Schd Table I',
+            '8th schedule' => 'Eighth Schedule Table 1',
+            '8th schedules' => 'Eighth Schedule Table 1',
+            'eighth schedule' => 'Eighth Schedule Table 1',
+            '9th schedule' => 'NINTH SCHEDULE',
+            '9th schedules' => 'NINTH SCHEDULE',
+            '5th schedule' => 'FIFTH SCHEDULE',
+        ];
+
+        return $map[strtolower($clean)] ?? $clean;
     }
 
     /**
