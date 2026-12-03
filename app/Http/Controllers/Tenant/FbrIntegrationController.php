@@ -34,8 +34,11 @@ class FbrIntegrationController extends Controller
     {
         $business = $this->tenantService->getActiveBusiness();
 
-        $sandboxUrl = $request->input('sandbox_url') ?: $request->input('fbr_sandbox_url') ?: config('services.fbr.sandbox_url', 'https://gw.fbr.gov.pk/di_data/v1/di/postinvoicedata_sb');
-        $sandboxValUrl = $request->input('sandbox_validation_url') ?: $request->input('fbr_sandbox_validation_url') ?: config('services.fbr.sandbox_validation_url', 'https://gw.fbr.gov.pk/di_data/v1/di/validateinvoicedata_sb');
+        $sandboxUrl = trim((string) ($request->input('sandbox_url') ?: $request->input('fbr_sandbox_url') ?: config('services.fbr.sandbox_url', 'https://gw.fbr.gov.pk/di_data/v1/di/postinvoicedata_sb')));
+        $sandboxValUrl = trim((string) ($request->input('sandbox_validation_url') ?: $request->input('fbr_sandbox_validation_url') ?: config('services.fbr.sandbox_validation_url', 'https://gw.fbr.gov.pk/di_data/v1/di/validateinvoicedata_sb')));
+        if (!\App\Services\FbrIntegrationService::isAllowedFbrUrl($sandboxUrl) || !\App\Services\FbrIntegrationService::isAllowedFbrUrl($sandboxValUrl)) {
+            return redirect()->route('tenant.fbr-integration')->with('error', 'Only official HTTPS FBR gateway URLs (https://gw.fbr.gov.pk/...) are permitted.');
+        }
         $token = $request->input('sandbox_token') ?: $request->input('fbr_sandbox_token');
 
         $updateData = [
@@ -61,8 +64,11 @@ class FbrIntegrationController extends Controller
     public function verifySandbox(Request $request)
     {
         $business = $this->tenantService->getActiveBusiness();
-        $sandboxUrl = $request->input('sandbox_url') ?: $request->input('fbr_sandbox_url') ?: $business->sandbox_url ?: config('services.fbr.sandbox_url', 'https://gw.fbr.gov.pk/di_data/v1/di/postinvoicedata_sb');
-        $sandboxValUrl = $request->input('sandbox_validation_url') ?: $request->input('fbr_sandbox_validation_url') ?: $business->sandbox_validation_url ?: config('services.fbr.sandbox_validation_url', 'https://gw.fbr.gov.pk/di_data/v1/di/validateinvoicedata_sb');
+        $sandboxUrl = trim((string) ($request->input('sandbox_url') ?: $request->input('fbr_sandbox_url') ?: $business->sandbox_url ?: config('services.fbr.sandbox_url', 'https://gw.fbr.gov.pk/di_data/v1/di/postinvoicedata_sb')));
+        $sandboxValUrl = trim((string) ($request->input('sandbox_validation_url') ?: $request->input('fbr_sandbox_validation_url') ?: $business->sandbox_validation_url ?: config('services.fbr.sandbox_validation_url', 'https://gw.fbr.gov.pk/di_data/v1/di/validateinvoicedata_sb')));
+        if (!\App\Services\FbrIntegrationService::isAllowedFbrUrl($sandboxUrl) || !\App\Services\FbrIntegrationService::isAllowedFbrUrl($sandboxValUrl)) {
+            return redirect()->route('tenant.fbr-integration')->with('error', 'Only official HTTPS FBR gateway URLs (https://gw.fbr.gov.pk/...) are permitted.');
+        }
         $token = $request->input('sandbox_token') ?: $request->input('fbr_sandbox_token') ?: $business->sandbox_token ?: $business->fbr_sandbox_token;
 
         if (empty($token)) {
@@ -118,8 +124,11 @@ class FbrIntegrationController extends Controller
     {
         $business = $this->tenantService->getActiveBusiness();
 
-        $prodUrl = $request->input('production_url') ?: $request->input('fbr_production_url') ?: config('services.fbr.production_url', 'https://gw.fbr.gov.pk/di_data/v1/di/postinvoicedata');
-        $prodValUrl = $request->input('production_validation_url') ?: $request->input('fbr_production_validation_url') ?: config('services.fbr.production_validation_url', 'https://gw.fbr.gov.pk/di_data/v1/di/validateinvoicedata');
+        $prodUrl = trim((string) ($request->input('production_url') ?: $request->input('fbr_production_url') ?: config('services.fbr.production_url', 'https://gw.fbr.gov.pk/di_data/v1/di/postinvoicedata')));
+        $prodValUrl = trim((string) ($request->input('production_validation_url') ?: $request->input('fbr_production_validation_url') ?: config('services.fbr.production_validation_url', 'https://gw.fbr.gov.pk/di_data/v1/di/validateinvoicedata')));
+        if (!\App\Services\FbrIntegrationService::isAllowedFbrUrl($prodUrl) || !\App\Services\FbrIntegrationService::isAllowedFbrUrl($prodValUrl)) {
+            return redirect()->route('tenant.fbr-integration')->with('error', 'Only official HTTPS FBR gateway URLs (https://gw.fbr.gov.pk/...) are permitted.');
+        }
         $token = $request->input('production_token') ?: $request->input('fbr_production_token');
 
         $updateData = [
@@ -148,8 +157,11 @@ class FbrIntegrationController extends Controller
     public function verifyProduction(Request $request)
     {
         $business = $this->tenantService->getActiveBusiness();
-        $prodUrl = $request->input('production_url') ?: $request->input('fbr_production_url') ?: $business->production_url ?: config('services.fbr.production_url', 'https://gw.fbr.gov.pk/di_data/v1/di/postinvoicedata');
-        $prodValUrl = $request->input('production_validation_url') ?: $request->input('fbr_production_validation_url') ?: $business->production_validation_url ?: config('services.fbr.production_validation_url', 'https://gw.fbr.gov.pk/di_data/v1/di/validateinvoicedata');
+        $prodUrl = trim((string) ($request->input('production_url') ?: $request->input('fbr_production_url') ?: $business->production_url ?: config('services.fbr.production_url', 'https://gw.fbr.gov.pk/di_data/v1/di/postinvoicedata')));
+        $prodValUrl = trim((string) ($request->input('production_validation_url') ?: $request->input('fbr_production_validation_url') ?: $business->production_validation_url ?: config('services.fbr.production_validation_url', 'https://gw.fbr.gov.pk/di_data/v1/di/validateinvoicedata')));
+        if (!\App\Services\FbrIntegrationService::isAllowedFbrUrl($prodUrl) || !\App\Services\FbrIntegrationService::isAllowedFbrUrl($prodValUrl)) {
+            return redirect()->route('tenant.fbr-integration')->with('error', 'Only official HTTPS FBR gateway URLs (https://gw.fbr.gov.pk/...) are permitted.');
+        }
         $token = $request->input('production_token') ?: $request->input('fbr_production_token') ?: $business->production_token ?: $business->fbr_production_token;
 
         if (empty($token)) {

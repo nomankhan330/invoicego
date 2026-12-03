@@ -46,12 +46,14 @@
                     </p>
 
                     <div class="d-flex flex-wrap justify-content-center gap-2 mb-4">
-                        <form method="POST" action="{{ route('tenant.pending.approve') }}">
-                            @csrf
-                            <button type="submit" class="btn btn-success px-4 fw-semibold">
-                                <i class="bi bi-check2-circle me-1"></i> Approve Business (Instant Demo)
-                            </button>
-                        </form>
+                        @if (app()->environment(['local', 'testing']) || auth()->user()?->isSuperAdmin())
+                            <form method="POST" action="{{ route('tenant.pending.approve') }}">
+                                @csrf
+                                <button type="submit" class="btn btn-success px-4 fw-semibold">
+                                    <i class="bi bi-check2-circle me-1"></i> Approve Business (Instant Demo)
+                                </button>
+                            </form>
+                        @endif
                         <a href="{{ route('tenant.pending') }}" class="btn btn-outline-primary px-3">
                             <i class="bi bi-arrow-clockwise me-1"></i> Check Status
                         </a>

@@ -360,13 +360,13 @@ class BulkInvoiceSpreadsheetParser
             $styleFormats = $this->loadStyleFormats($zip);
             $sheetPath = $this->resolveFirstWorksheetPath($zip);
 
-            $sheetXml = $zip->getFromName($sheetPath);
-            if ($sheetXml === false) {
+            $sheetXml = $this->readZipEntrySafely($zip, $sheetPath);
+            if ($sheetXml === null) {
                 return [];
             }
 
-            $sheet = @simplexml_load_string($sheetXml);
-            if ($sheet === false) {
+            $sheet = $this->loadXmlSafely($sheetXml);
+            if ($sheet === null) {
                 return [];
             }
 
@@ -466,19 +466,54 @@ class BulkInvoiceSpreadsheetParser
     }
 
     /**
+     * Read a ZIP entry with a 15 MB decompressed size limit to guard against zip bombs.
+     */
+    protected function readZipEntrySafely(ZipArchive $zip, string $entryName, int $maxBytes = 15728640): ?string
+    {
+        $stat = $zip->statName($entryName);
+        if (!is_array($stat)) {
+            return null;
+        }
+        if (($stat['size'] ?? 0) > $maxBytes) {
+            throw new RuntimeException('Spreadsheet XML entry exceeds safe size limits.');
+        }
+
+        $content = $zip->getFromName($entryName);
+        if ($content === false || strlen($content) > $maxBytes) {
+            return null;
+        }
+
+        return $content;
+    }
+
+    /**
+     * Safely parse XML while rejecting DOCTYPE/ENTITY declarations (XXE / Billion Laughs guard).
+     */
+    protected function loadXmlSafely(string $xml): ?SimpleXMLElement
+    {
+        if (stripos($xml, '<!DOCTYPE') !== false || stripos($xml, '<!ENTITY') !== false) {
+            throw new RuntimeException('Disallowed XML entity declaration detected in uploaded spreadsheet.');
+        }
+
+        $parsed = @simplexml_load_string($xml, SimpleXMLElement::class, LIBXML_NONET | LIBXML_NOCDATA);
+
+        return $parsed instanceof SimpleXMLElement ? $parsed : null;
+    }
+
+    /**
      * Load shared strings table from xl/sharedStrings.xml.
      *
      * @return array<int, string>
      */
     protected function loadSharedStrings(ZipArchive $zip): array
     {
-        $xmlStr = $zip->getFromName('xl/sharedStrings.xml');
-        if ($xmlStr === false) {
+        $xmlStr = $this->readZipEntrySafely($zip, 'xl/sharedStrings.xml');
+        if ($xmlStr === null) {
             return [];
         }
 
-        $xml = @simplexml_load_string($xmlStr);
-        if ($xml === false) {
+        $xml = $this->loadXmlSafely($xmlStr);
+        if ($xml === null) {
             return [];
         }
 
@@ -507,13 +542,13 @@ class BulkInvoiceSpreadsheetParser
      */
     protected function loadStyleFormats(ZipArchive $zip): array
     {
-        $xmlStr = $zip->getFromName('xl/styles.xml');
-        if ($xmlStr === false) {
+        $xmlStr = $this->readZipEntrySafely($zip, 'xl/styles.xml');
+        if ($xmlStr === null) {
             return [];
         }
 
-        $xml = @simplexml_load_string($xmlStr);
-        if ($xml === false) {
+        $xml = $this->loadXmlSafely($xmlStr);
+        if ($xml === null) {
             return [];
         }
 
@@ -557,14 +592,14 @@ class BulkInvoiceSpreadsheetParser
      */
     protected function resolveFirstWorksheetPath(ZipArchive $zip): string
     {
-        $wbXml = $zip->getFromName('xl/workbook.xml');
-        $relsXml = $zip->getFromName('xl/_rels/workbook.xml.rels');
+        $wbXml = $this->readZipEntrySafely($zip, 'xl/workbook.xml');
+        $relsXml = $this->readZipEntrySafely($zip, 'xl/_rels/workbook.xml.rels');
 
-        if ($wbXml !== false && $relsXml !== false) {
-            $wb = @simplexml_load_string($wbXml);
-            $rels = @simplexml_load_string($relsXml);
+        if ($wbXml !== null && $relsXml !== null) {
+            $wb = $this->loadXmlSafely($wbXml);
+            $rels = $this->loadXmlSafely($relsXml);
 
-            if ($wb !== false && $rels !== false) {
+            if ($wb !== null && $rels !== null) {
                 $relMap = [];
                 foreach ($rels->Relationship as $rel) {
                     $relMap[(string) $rel['Id']] = (string) $rel['Target'];
@@ -576,8 +611,9 @@ class BulkInvoiceSpreadsheetParser
                     $rId = (string) ($rAttrs['id'] ?? '');
                     if ($rId !== '' && isset($relMap[$rId])) {
                         $target = ltrim($relMap[$rId], '/');
-
-                        return str_starts_with($target, 'xl/') ? $target : 'xl/' . $target;
+                        if (!str_contains($target, '..')) {
+                            return str_starts_with($target, 'xl/') ? $target : 'xl/' . $target;
+                        }
                     }
                 }
             }

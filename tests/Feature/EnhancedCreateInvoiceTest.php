@@ -80,10 +80,10 @@ class EnhancedCreateInvoiceTest extends TestCase
 
         $response->assertStatus(200);
 
-        // Header & badges matching media_1794574767306_a2f4afbf.jpg
+        // Header & badges reflect active environment (SANDBOX when production is disabled)
         $response->assertSee('SALE INVOICES');
         $response->assertSee('Seller details come from your business profile.');
-        $response->assertSee('PRODUCTION');
+        $response->assertSee('SANDBOX');
         $response->assertDontSee('Production is not enabled yet');
 
         // Section 1: Invoice details

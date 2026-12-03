@@ -22,13 +22,16 @@ Route::get('/brand/logo/{variant}', function (string $variant) {
     return app(\App\Services\BrandLogoService::class)->streamResponse($variant);
 })->whereIn('variant', ['light', 'dark'])->name('brand.logo');
 
-// Static images fallback for environments like Vercel
+// Static images fallback for environments like Vercel (strictly confined to public/images/)
 Route::get('/images/{filename}', function (string $filename) {
-    $path = public_path('images/' . $filename);
-    if (!file_exists($path)) {
+    $baseDir = realpath(public_path('images'));
+    $resolved = $baseDir ? realpath($baseDir . DIRECTORY_SEPARATOR . ltrim($filename, '/\\')) : false;
+
+    if ($baseDir === false || $resolved === false || !is_file($resolved) || !str_starts_with($resolved, $baseDir . DIRECTORY_SEPARATOR)) {
         abort(404);
     }
-    $extension = strtolower(pathinfo($path, PATHINFO_EXTENSION));
+
+    $extension = strtolower(pathinfo($resolved, PATHINFO_EXTENSION));
     $mimeTypes = [
         'png' => 'image/png',
         'jpg' => 'image/jpeg',
@@ -37,37 +40,41 @@ Route::get('/images/{filename}', function (string $filename) {
         'ico' => 'image/x-icon',
         'webp' => 'image/webp',
     ];
-    $contentType = $mimeTypes[$extension] ?? 'image/png';
-    return response()->file($path, [
-        'Content-Type' => $contentType,
-        'Cache-Control' => 'public, max-age=31536000, immutable',
-    ]);
-})->where('filename', '.*');
+    if (!isset($mimeTypes[$extension])) {
+        abort(404);
+    }
 
-// 2. Screen 2: Sign-in & Auth
+    return response()->file($resolved, [
+        'Content-Type' => $mimeTypes[$extension],
+        'Cache-Control' => 'public, max-age=31536000, immutable',
+        'X-Content-Type-Options' => 'nosniff',
+    ]);
+})->where('filename', '[A-Za-z0-9._\/-]+');
+
+// 2. Screen 2: Sign-in & Auth (Rate-limited against brute-force attacks)
 Route::get('/login', [AuthController::class, 'showLogin'])->name('login');
-Route::post('/login', [AuthController::class, 'login'])->name('login.post');
+Route::post('/login', [AuthController::class, 'login'])->middleware('throttle:10,1')->name('login.post');
 Route::get('/two-factor-challenge', [AuthController::class, 'showTwoFactorChallenge'])->name('two-factor.challenge');
-Route::post('/two-factor-challenge', [AuthController::class, 'verifyTwoFactorChallenge'])->name('two-factor.verify');
+Route::post('/two-factor-challenge', [AuthController::class, 'verifyTwoFactorChallenge'])->middleware('throttle:8,1')->name('two-factor.verify');
 Route::post('/logout', [AuthController::class, 'logout'])->name('logout');
 
 // 3. Screen 3: Business Account Registration
 Route::get('/register', [AuthController::class, 'showRegister'])->name('register');
-Route::post('/register', [AuthController::class, 'register'])->name('register.post');
+Route::post('/register', [AuthController::class, 'register'])->middleware('throttle:5,1')->name('register.post');
 
 // Password Reset Placeholder
 Route::get('/forgot-password', function () {
     return back()->with('status', 'Password reset instructions have been sent to your registered email.');
 })->name('password.request');
 
-// Business Switcher
-Route::post('/switch-business/{uuid}', [AuthController::class, 'switchBusiness'])->name('switch.business');
-
-// Holding Status Views
-Route::get('/pending-approval', [AuthController::class, 'pending'])->name('tenant.pending');
-Route::post('/pending-approval/approve', [AuthController::class, 'demoApprove'])->name('tenant.pending.approve');
-Route::get('/rejected', [AuthController::class, 'rejected'])->name('tenant.rejected');
-Route::get('/suspended', [AuthController::class, 'suspended'])->name('tenant.suspended');
+// Business Switcher & Holding Status Views (Authenticated Only)
+Route::middleware('auth')->group(function () {
+    Route::post('/switch-business/{uuid}', [AuthController::class, 'switchBusiness'])->name('switch.business');
+    Route::get('/pending-approval', [AuthController::class, 'pending'])->name('tenant.pending');
+    Route::post('/pending-approval/approve', [AuthController::class, 'demoApprove'])->name('tenant.pending.approve');
+    Route::get('/rejected', [AuthController::class, 'rejected'])->name('tenant.rejected');
+    Route::get('/suspended', [AuthController::class, 'suspended'])->name('tenant.suspended');
+});
 
 // 4. Screen 4 & Tenant Business Portal (Strict Tenant Context Guard)
 Route::middleware(['auth', 'tenant'])->group(function () {

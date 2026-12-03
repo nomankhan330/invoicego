@@ -252,6 +252,7 @@ class AuthController extends Controller
                 'email' => $userData['email'],
                 'password' => $userData['password'],
             ]);
+            $request->session()->regenerate();
         }
 
         return redirect()->route('tenant.pending')->with('success', 'Business registered successfully! Super Admin approval is pending.');
@@ -308,6 +309,10 @@ class AuthController extends Controller
 
     public function demoApprove()
     {
+        if (!app()->environment(['local', 'testing']) && !Auth::user()?->isSuperAdmin()) {
+            abort(403, 'Business approval requires Super Admin authorization.');
+        }
+
         $business = $this->tenantService->getActiveBusiness();
         if ($business && $business->isPending()) {
             $business->update([

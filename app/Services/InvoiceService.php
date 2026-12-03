@@ -21,9 +21,11 @@ class InvoiceService implements InvoiceServiceInterface
     public function createInvoice(array $data, Business $business, int $userId): Invoice
     {
         return DB::transaction(function () use ($data, $business, $userId) {
-            if (!empty($data['customer_id'])) {
-                $customer = Customer::find($data['customer_id']);
-            } else {
+            $customer = !empty($data['customer_id'])
+                ? $business->customers()->find($data['customer_id'])
+                : null;
+
+            if (!$customer) {
                 $customer = Customer::firstOrCreate(
                     [
                         'business_id' => $business->id,
@@ -70,11 +72,14 @@ class InvoiceService implements InvoiceServiceInterface
 
             foreach ($data['items'] as $itemData) {
                 $calc = $this->validator->calculateItemTotals($itemData, $isUnregistered);
+                $scopedProductId = !empty($itemData['product_id'])
+                    ? $business->products()->where('id', $itemData['product_id'])->value('id')
+                    : null;
 
                 InvoiceItem::create([
                     'invoice_id' => $invoice->id,
                     'business_id' => $business->id,
-                    'product_id' => $itemData['product_id'] ?? null,
+                    'product_id' => $scopedProductId,
                     'hs_code' => $itemData['hs_code'] ?? '8471.30.00',
                     'product_description' => $itemData['product_description'] ?? 'Item',
                     'quantity' => $calc['quantity'],
@@ -112,7 +117,9 @@ class InvoiceService implements InvoiceServiceInterface
         }
 
         return DB::transaction(function () use ($invoice, $data) {
-            $customer = !empty($data['customer_id']) ? Customer::find($data['customer_id']) : $invoice->customer;
+            $customer = !empty($data['customer_id'])
+                ? $invoice->business->customers()->find($data['customer_id']) ?? $invoice->customer
+                : $invoice->customer;
             $buyerType = $data['buyer_type'] ?? ($customer ? ($customer->isRegistered() ? 'registered' : 'unregistered') : 'unregistered');
             $isUnregistered = ($buyerType === 'unregistered');
 
@@ -138,11 +145,14 @@ class InvoiceService implements InvoiceServiceInterface
 
                 foreach ($data['items'] as $itemData) {
                     $calc = $this->validator->calculateItemTotals($itemData, $isUnregistered);
+                    $scopedProductId = !empty($itemData['product_id'])
+                        ? $invoice->business->products()->where('id', $itemData['product_id'])->value('id')
+                        : null;
 
                     InvoiceItem::create([
                         'invoice_id' => $invoice->id,
                         'business_id' => $invoice->business_id,
-                        'product_id' => $itemData['product_id'] ?? null,
+                        'product_id' => $scopedProductId,
                         'hs_code' => $itemData['hs_code'] ?? '8471.30.00',
                         'product_description' => $itemData['product_description'] ?? 'Item',
                         'quantity' => $calc['quantity'],

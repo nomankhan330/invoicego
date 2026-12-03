@@ -103,14 +103,23 @@ class ReportController extends Controller
                     'Further Tax',
                     'Gross Total (PKR)',
                 ]);
+                $safeCsv = static function ($value): string {
+                    $str = (string) ($value ?? '');
+                    if ($str !== '' && in_array($str[0], ['=', '+', '-', '@', "\t", "\r"], true)) {
+                        return "'" . $str;
+                    }
+
+                    return $str;
+                };
+
                 foreach ($acceptedInvoices as $inv) {
                     fputcsv($out, [
                         $inv->invoice_date?->format('Y-m-d'),
-                        $inv->invoice_number,
+                        $safeCsv($inv->invoice_number),
                         strtoupper($inv->environment ?? 'production'),
-                        $inv->buyer_name ?: ($inv->customer->name ?? 'N/A'),
-                        $inv->buyer_ntn_cnic ?: ($inv->customer->ntn_cnic ?? ''),
-                        $inv->fbr_invoice_number ?? '',
+                        $safeCsv($inv->buyer_name ?: ($inv->customer->name ?? 'N/A')),
+                        $safeCsv($inv->buyer_ntn_cnic ?: ($inv->customer->ntn_cnic ?? '')),
+                        $safeCsv($inv->fbr_invoice_number ?? ''),
                         number_format((float) $inv->sales_value_excl_tax, 2, '.', ''),
                         number_format((float) $inv->sales_tax_amount, 2, '.', ''),
                         number_format((float) $inv->further_tax_amount, 2, '.', ''),

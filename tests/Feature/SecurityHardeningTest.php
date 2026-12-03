@@ -1,0 +1,260 @@
+<?php
+
+namespace Tests\Feature;
+
+use App\Models\Business;
+use App\Models\Customer;
+use App\Models\Invoice;
+use App\Models\Product;
+use App\Models\User;
+use App\Services\BulkInvoiceSpreadsheetParser;
+use App\Services\Contracts\TenantServiceInterface;
+use App\Services\FbrIntegrationService;
+use App\Services\InvoiceService;
+use Filament\Panel;
+use Illuminate\Foundation\Testing\RefreshDatabase;
+use Illuminate\Support\Facades\DB;
+use RuntimeException;
+use Tests\TestCase;
+use ZipArchive;
+
+class SecurityHardeningTest extends TestCase
+{
+    use RefreshDatabase;
+
+    protected function makeBusiness(string $name = 'Tenant A', string $status = 'approved'): Business
+    {
+        return Business::create([
+            'name' => $name,
+            'ntn_cnic' => (string) random_int(1000000, 9999999),
+            'strn' => '9988776655',
+            'province' => 'Punjab',
+            'address' => 'Test Address',
+            'sector' => 'All Other Sectors',
+            'business_natures' => ['Manufacturer'],
+            'status' => $status,
+            'current_environment' => 'sandbox',
+            'production_submissions_enabled' => false,
+            'fbr_sandbox_token' => 'secret-sandbox-token-123',
+            'fbr_production_token' => 'secret-prod-token-456',
+        ]);
+    }
+
+    public function test_images_route_blocks_path_traversal_and_serves_valid_images(): void
+    {
+        $this->get('/images/../../.env')->assertStatus(404);
+        $this->get('/images/%2e%2e/%2e%2e/.env')->assertStatus(404);
+        $this->get('/images/nonexistent.php')->assertStatus(404);
+
+        if (file_exists(public_path('images/fbr-digital-invoicing-logo.jpg'))) {
+            $this->get('/images/fbr-digital-invoicing-logo.jpg')->assertStatus(200);
+        }
+    }
+
+    public function test_demo_approve_is_blocked_for_non_admin_in_production_environment(): void
+    {
+        $user = User::factory()->create(['is_super_admin' => false]);
+        $business = $this->makeBusiness('Pending Corp', 'pending');
+        $user->businesses()->attach($business->id, ['role' => 'owner']);
+
+        $this->actingAs($user);
+        app(TenantServiceInterface::class)->setActiveBusiness($business);
+
+        $this->app->detectEnvironment(fn () => 'production');
+
+        $response = $this->withoutMiddleware(\Illuminate\Foundation\Http\Middleware\ValidateCsrfToken::class)
+            ->post(route('tenant.pending.approve'));
+
+        $response->assertStatus(403);
+        $this->assertEquals('pending', $business->fresh()->status);
+    }
+
+    public function test_fbr_integration_blocks_ssrf_and_non_fbr_urls(): void
+    {
+        $this->assertTrue(FbrIntegrationService::isAllowedFbrUrl('https://gw.fbr.gov.pk/di_data/v1/di/postinvoicedata'));
+        $this->assertTrue(FbrIntegrationService::isAllowedFbrUrl('https://sandbox.fbr.gov.pk/di_data/v1/di/postinvoicedata_sb'));
+        $this->assertFalse(FbrIntegrationService::isAllowedFbrUrl('http://gw.fbr.gov.pk/di_data/v1/di/postinvoicedata'));
+        $this->assertFalse(FbrIntegrationService::isAllowedFbrUrl('http://127.0.0.1/admin'));
+        $this->assertFalse(FbrIntegrationService::isAllowedFbrUrl('https://169.254.169.254/latest/meta-data/'));
+        $this->assertFalse(FbrIntegrationService::isAllowedFbrUrl('https://gw.fbr.gov.pk.evil.com/steal'));
+        $this->assertFalse(FbrIntegrationService::isAllowedFbrUrl('https://user:pass@gw.fbr.gov.pk/di'));
+
+        $user = User::factory()->create();
+        $business = $this->makeBusiness('SSRF Corp');
+        $user->businesses()->attach($business->id, ['role' => 'owner']);
+
+        $this->actingAs($user);
+        app(TenantServiceInterface::class)->setActiveBusiness($business);
+
+        $response = $this->post(route('tenant.fbr-integration.sandbox.save'), [
+            'sandbox_url' => 'https://attacker.example/steal-token',
+            'sandbox_validation_url' => 'https://gw.fbr.gov.pk/di_data/v1/di/validateinvoicedata_sb',
+            'sandbox_token' => 'my-token',
+        ]);
+
+        $response->assertRedirect(route('tenant.fbr-integration'));
+        $response->assertSessionHas('error');
+        $this->assertNotEquals('https://attacker.example/steal-token', $business->fresh()->sandbox_url);
+    }
+
+    public function test_business_hides_tokens_in_serialization_and_encrypts_fbr_tokens_at_rest(): void
+    {
+        $business = $this->makeBusiness('Crypto Corp');
+
+        // Tokens must never leak in toArray() / JSON serialization
+        $serialized = $business->toArray();
+        $this->assertArrayNotHasKey('sandbox_token', $serialized);
+        $this->assertArrayNotHasKey('production_token', $serialized);
+        $this->assertArrayNotHasKey('fbr_sandbox_token', $serialized);
+        $this->assertArrayNotHasKey('fbr_production_token', $serialized);
+
+        // Raw DB columns must be encrypted, while accessors return plaintext
+        $rawRow = DB::table('businesses')->where('id', $business->id)->first();
+        $this->assertNotEquals('secret-sandbox-token-123', $rawRow->sandbox_token);
+        $this->assertNotEquals('secret-prod-token-456', $rawRow->production_token);
+        $this->assertEquals('secret-sandbox-token-123', $business->fresh()->sandbox_token);
+        $this->assertEquals('secret-sandbox-token-123', $business->fresh()->fbr_sandbox_token);
+        $this->assertEquals('secret-prod-token-456', $business->fresh()->production_token);
+        $this->assertEquals('secret-prod-token-456', $business->fresh()->fbr_production_token);
+    }
+
+    public function test_invoice_service_prevents_cross_tenant_customer_and_product_idor(): void
+    {
+        $userA = User::factory()->create();
+        $businessA = $this->makeBusiness('Tenant A');
+        $businessB = $this->makeBusiness('Tenant B');
+        $userA->businesses()->attach($businessA->id, ['role' => 'owner']);
+
+        $victimCustomer = Customer::create([
+            'business_id' => $businessB->id,
+            'name' => 'Secret Victim Buyer',
+            'ntn_cnic' => '9998887',
+            'province' => 'Sindh',
+            'address' => 'Confidential HQ',
+            'registration_type' => 'registered',
+        ]);
+
+        $victimProduct = Product::create([
+            'business_id' => $businessB->id,
+            'name' => 'Secret Victim Product',
+            'hs_code' => '0101.2100',
+            'uom' => 'NOS',
+            'default_price' => 500,
+            'default_tax_rate' => 18,
+        ]);
+
+        $invoice = app(InvoiceService::class)->createInvoice([
+            'customer_id' => $victimCustomer->id,
+            'buyer_name' => 'Own Buyer',
+            'buyer_ntn_cnic' => '1112223',
+            'buyer_province' => 'Punjab',
+            'buyer_type' => 'unregistered',
+            'invoice_date' => '2026-05-15',
+            'items' => [
+                [
+                    'product_id' => $victimProduct->id,
+                    'product_description' => 'Own Item',
+                    'hs_code' => '0101.2100',
+                    'uom' => 'NOS',
+                    'quantity' => 1,
+                    'unit_price' => 100,
+                    'tax_rate' => 18,
+                ],
+            ],
+        ], $businessA, $userA->id);
+
+        $this->assertNotEquals($victimCustomer->id, $invoice->customer_id);
+        $this->assertEquals($businessA->id, $invoice->customer->business_id);
+        $this->assertEquals('Own Buyer', $invoice->buyer_name);
+        $this->assertNull($invoice->items->first()->product_id);
+    }
+
+    public function test_suspended_super_admin_cannot_access_filament_panel(): void
+    {
+        $activeAdmin = User::factory()->create([
+            'is_super_admin' => true,
+            'status' => 'active',
+        ]);
+        $suspendedAdmin = User::factory()->create([
+            'is_super_admin' => true,
+            'status' => 'suspended',
+        ]);
+
+        $panel = Panel::make()->id('admin');
+
+        $this->assertTrue($activeAdmin->canAccessPanel($panel));
+        $this->assertFalse($suspendedAdmin->canAccessPanel($panel));
+    }
+
+    public function test_security_headers_are_present_on_http_responses(): void
+    {
+        $response = $this->get('/login');
+
+        $response->assertStatus(200);
+        $response->assertHeader('X-Content-Type-Options', 'nosniff');
+        $response->assertHeader('X-Frame-Options', 'SAMEORIGIN');
+        $response->assertHeader('Referrer-Policy', 'strict-origin-when-cross-origin');
+        $response->assertHeader('Permissions-Policy');
+    }
+
+    public function test_xlsx_parser_rejects_xxe_doctype_payloads(): void
+    {
+        $tmpFile = tempnam(sys_get_temp_dir(), 'xxe_') . '.xlsx';
+        $zip = new ZipArchive();
+        $zip->open($tmpFile, ZipArchive::CREATE | ZipArchive::OVERWRITE);
+        $zip->addFromString('xl/worksheets/sheet1.xml', '<?xml version="1.0"?><!DOCTYPE foo [<!ENTITY xxe SYSTEM "file:///etc/passwd">]><worksheet><sheetData/></worksheet>');
+        $zip->close();
+
+        try {
+            $this->expectException(RuntimeException::class);
+            $this->expectExceptionMessage('Disallowed XML entity declaration');
+            app(BulkInvoiceSpreadsheetParser::class)->parse($tmpFile, 'xlsx');
+        } finally {
+            @unlink($tmpFile);
+        }
+    }
+
+    public function test_csv_report_export_neutralizes_formula_injection(): void
+    {
+        $user = User::factory()->create();
+        $business = $this->makeBusiness('Export Corp');
+        $user->businesses()->attach($business->id, ['role' => 'owner']);
+
+        $customer = Customer::create([
+            'business_id' => $business->id,
+            'name' => '=CMD|"/C calc"!A0',
+            'ntn_cnic' => '1234567',
+            'province' => 'Punjab',
+            'address' => 'Lahore',
+            'registration_type' => 'registered',
+        ]);
+
+        Invoice::create([
+            'business_id' => $business->id,
+            'customer_id' => $customer->id,
+            'invoice_number' => 'INV-202605-0001',
+            'invoice_type' => 'standard',
+            'invoice_date' => now('Asia/Karachi')->toDateString(),
+            'environment' => 'sandbox',
+            'status' => 'accepted',
+            'buyer_name' => '=CMD|"/C calc"!A0',
+            'buyer_ntn_cnic' => '1234567',
+            'buyer_province' => 'Punjab',
+            'buyer_type' => 'registered',
+            'sales_value_excl_tax' => 1000,
+            'sales_tax_amount' => 180,
+            'further_tax_amount' => 0,
+            'total_invoice_value' => 1180,
+            'created_by' => $user->id,
+        ]);
+
+        $this->actingAs($user);
+        app(TenantServiceInterface::class)->setActiveBusiness($business);
+
+        $response = $this->get(route('tenant.reports', ['export' => 'csv', 'environment' => 'sandbox']));
+
+        $response->assertStatus(200);
+        $csvContent = $response->streamedContent();
+        $this->assertStringContainsString("'=CMD|", $csvContent);
+    }
+}

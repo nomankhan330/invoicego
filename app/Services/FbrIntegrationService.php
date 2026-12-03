@@ -24,16 +24,44 @@ class FbrIntegrationService implements FbrIntegrationServiceInterface
         return (bool) config('services.fbr.use_simulator', false);
     }
 
+    /**
+     * Strictly allowlist official FBR HTTPS gateway endpoints to prevent SSRF and token exfiltration.
+     */
+    public static function isAllowedFbrUrl(?string $url): bool
+    {
+        $url = trim((string) $url);
+        if ($url === '') {
+            return false;
+        }
+
+        $parts = parse_url($url);
+        if (!is_array($parts)) {
+            return false;
+        }
+
+        $scheme = strtolower((string) ($parts['scheme'] ?? ''));
+        $host = strtolower((string) ($parts['host'] ?? ''));
+
+        if ($scheme !== 'https' || $host === '' || isset($parts['user']) || isset($parts['pass'])) {
+            return false;
+        }
+
+        return $host === 'gw.fbr.gov.pk' || str_ends_with($host, '.fbr.gov.pk');
+    }
+
     protected function resolveSandboxPostUrl(Business $business): string
     {
-        return trim($business->sandbox_url ?: config('services.fbr.sandbox_url', 'https://gw.fbr.gov.pk/di_data/v1/di/postinvoicedata_sb'));
+        $default = (string) config('services.fbr.sandbox_url', 'https://gw.fbr.gov.pk/di_data/v1/di/postinvoicedata_sb');
+
+        return self::isAllowedFbrUrl($business->sandbox_url) ? trim((string) $business->sandbox_url) : $default;
     }
 
     protected function resolveSandboxValidationUrl(Business $business): string
     {
+        $default = (string) config('services.fbr.sandbox_validation_url', 'https://gw.fbr.gov.pk/di_data/v1/di/validateinvoicedata_sb');
         $url = trim((string) ($business->sandbox_validation_url ?? ''));
-        if ($url === '' || $url === 'https://gw.fbr.gov.pk/di_data/v1/di/validatedata_sb') {
-            return config('services.fbr.sandbox_validation_url', 'https://gw.fbr.gov.pk/di_data/v1/di/validateinvoicedata_sb');
+        if ($url === '' || $url === 'https://gw.fbr.gov.pk/di_data/v1/di/validatedata_sb' || !self::isAllowedFbrUrl($url)) {
+            return $default;
         }
 
         return $url;
@@ -41,12 +69,16 @@ class FbrIntegrationService implements FbrIntegrationServiceInterface
 
     protected function resolveProductionPostUrl(Business $business): string
     {
-        return trim($business->production_url ?: config('services.fbr.production_url', 'https://gw.fbr.gov.pk/di_data/v1/di/postinvoicedata'));
+        $default = (string) config('services.fbr.production_url', 'https://gw.fbr.gov.pk/di_data/v1/di/postinvoicedata');
+
+        return self::isAllowedFbrUrl($business->production_url) ? trim((string) $business->production_url) : $default;
     }
 
     protected function resolveProductionValidationUrl(Business $business): string
     {
-        return trim($business->production_validation_url ?: config('services.fbr.production_validation_url', 'https://gw.fbr.gov.pk/di_data/v1/di/validateinvoicedata'));
+        $default = (string) config('services.fbr.production_validation_url', 'https://gw.fbr.gov.pk/di_data/v1/di/validateinvoicedata');
+
+        return self::isAllowedFbrUrl($business->production_validation_url) ? trim((string) $business->production_validation_url) : $default;
     }
 
     protected function resolveProvincesUrl(): string

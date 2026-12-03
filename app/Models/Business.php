@@ -50,6 +50,13 @@ class Business extends Model
         'approved_at',
     ];
 
+    protected $hidden = [
+        'sandbox_token',
+        'production_token',
+        'fbr_sandbox_token',
+        'fbr_production_token',
+    ];
+
     protected $casts = [
         'business_natures' => 'array',
         'is_retailer_registered' => 'boolean',
