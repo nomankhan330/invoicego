@@ -755,5 +755,30 @@ class AdminPanelAndSpecificationTest extends TestCase
         $printRes->assertDontSee('Taxable Value:');
         $printRes->assertDontSee('F.Tax:');
         $printRes->assertDontSee('Total + Tax:');
+
+        // 6. Verify Validate button & POST /invoices/{uuid}/validate on invoice detail page
+        $draftRes = $this->actingAs($this->regularUser)
+            ->withSession(['active_business_id' => $this->business->id])
+            ->post(route('tenant.invoices.store'), array_merge($exemptPayload, ['action' => 'draft']));
+        $draftRes->assertRedirect();
+
+        $draftInv = Invoice::where('business_id', $this->business->id)
+            ->where('status', 'draft')
+            ->latest('id')
+            ->first();
+        $this->assertNotNull($draftInv);
+
+        $showRes = $this->actingAs($this->regularUser)
+            ->withSession(['active_business_id' => $this->business->id])
+            ->get(route('tenant.invoices.show', $draftInv->uuid));
+        $showRes->assertStatus(200);
+        $showRes->assertSee('Validate (Production)');
+        $showRes->assertSee(route('tenant.invoices.validate', $draftInv->uuid));
+
+        $validatePageRes = $this->actingAs($this->regularUser)
+            ->withSession(['active_business_id' => $this->business->id])
+            ->post(route('tenant.invoices.validate', $draftInv->uuid));
+        $validatePageRes->assertRedirect(route('tenant.invoices.show', $draftInv->uuid));
+        $validatePageRes->assertSessionHas('success');
     }
 }

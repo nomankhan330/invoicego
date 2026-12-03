@@ -934,6 +934,58 @@ class InvoiceController extends Controller
             ->with('success', "Invoice '{$invoice->invoice_number}' updated successfully.");
     }
 
+    public function validateInvoice(string $uuid)
+    {
+        $business = $this->tenantService->getActiveBusiness();
+        $invoice = $business->invoices()->where('uuid', $uuid)->with(['customer', 'items'])->firstOrFail();
+
+        if ($invoice->isAccepted()) {
+            return redirect()->route('tenant.invoices.show', $invoice->uuid)
+                ->with('info', 'This invoice has already been accepted by FBR.');
+        }
+
+        $activeEnv = $business->getEffectiveEnvironment();
+        if ($invoice->environment !== $activeEnv) {
+            $invoice->update(['environment' => $activeEnv]);
+            $invoice->refresh();
+            $invoice->load(['customer', 'items']);
+        }
+
+        $envLabel = ucfirst($invoice->environment);
+        $result = $this->fbrService->validateWithFbr($invoice);
+
+        if (!empty($result['valid'])) {
+            $updateData = ['fbr_validation_errors' => null];
+            if ($invoice->status === 'failed') {
+                $updateData['status'] = 'draft';
+            }
+            $invoice->update($updateData);
+
+            ActivityLog::record('fbr_validation', "Invoice {$invoice->invoice_number} passed FBR {$envLabel} validation.", [
+                'invoice_number' => $invoice->invoice_number,
+                'environment' => $invoice->environment,
+            ], $business->id);
+
+            return redirect()->route('tenant.invoices.show', $invoice->uuid)
+                ->with('success', $result['message'] ?? "FBR {$envLabel} validation passed! Ready to submit to FBR.");
+        }
+
+        $errors = $result['errors'] ?? ["FBR {$envLabel} validation failed."];
+        $invoice->update([
+            'status' => 'failed',
+            'fbr_validation_errors' => $errors,
+        ]);
+
+        ActivityLog::record('fbr_validation_failed', "Invoice {$invoice->invoice_number} failed FBR {$envLabel} validation.", [
+            'invoice_number' => $invoice->invoice_number,
+            'environment' => $invoice->environment,
+            'errors' => $errors,
+        ], $business->id);
+
+        return redirect()->route('tenant.invoices.show', $invoice->uuid)
+            ->with('error', "FBR {$envLabel} validation failed: " . implode('; ', $errors));
+    }
+
     public function submitToFbr(string $uuid)
     {
         $business = $this->tenantService->getActiveBusiness();

@@ -38,15 +38,22 @@
         <a href="{{ route('tenant.invoices.print', $invoice->uuid) }}" target="_blank" class="btn btn-outline-primary d-flex align-items-center gap-1">
             <i class="bi bi-file-earmark-pdf"></i> Download PDF
         </a>
+        @php $activeEnvLabel = ucfirst($business->getEffectiveEnvironment()); @endphp
         @if ($invoice->isAccepted())
             <a href="{{ route('tenant.invoices.print', $invoice->uuid) }}" target="_blank" class="btn btn-ig-primary d-flex align-items-center gap-1">
                 <i class="bi bi-printer"></i> Print Official A4
             </a>
         @else
+            <form method="POST" action="{{ route('tenant.invoices.validate', $invoice->uuid) }}">
+                @csrf
+                <button type="submit" class="btn btn-outline-success d-flex align-items-center gap-1 fw-semibold">
+                    <i class="bi bi-shield-check"></i> Validate ({{ $activeEnvLabel }})
+                </button>
+            </form>
             <form method="POST" action="{{ route('tenant.invoices.submit', $invoice->uuid) }}">
                 @csrf
                 <button type="submit" class="btn btn-ig-primary d-flex align-items-center gap-1">
-                    <i class="bi bi-send"></i> Submit to FBR
+                    <i class="bi bi-send"></i> Submit to FBR ({{ $activeEnvLabel }})
                 </button>
             </form>
         @endif

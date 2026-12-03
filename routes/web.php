@@ -91,6 +91,7 @@ Route::middleware(['auth', 'tenant'])->group(function () {
         Route::get('/{uuid}/edit', [InvoiceController::class, 'edit'])->name('edit');
         Route::put('/{uuid}', [InvoiceController::class, 'update'])->name('update');
         Route::delete('/{uuid}', [InvoiceController::class, 'destroy'])->name('destroy');
+        Route::post('/{uuid}/validate', [InvoiceController::class, 'validateInvoice'])->name('validate');
         Route::post('/{uuid}/submit', [InvoiceController::class, 'submitToFbr'])->name('submit');
         Route::post('/{uuid}/reconcile', [InvoiceController::class, 'reconcile'])->name('reconcile');
         Route::post('/{uuid}/cancel', [InvoiceController::class, 'cancel'])->name('cancel');
