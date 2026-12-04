@@ -205,12 +205,12 @@ class BusinessResource extends Resource
 
                         Forms\Components\TextInput::make('ntn_cnic')
                             ->label('NTN / CNIC')
-                            ->placeholder('1234567 or G535727')
-                            ->helperText('7-character NTN (e.g. 1234567 or G535727) or 13-digit CNIC')
+                            ->placeholder('1234567 or A1234567')
+                            ->helperText('7-character NTN (e.g. 1234567 or A1234567) or 13-digit CNIC')
                             ->dehydrateStateUsing(fn (?string $state): string => \App\Services\FbrValidationService::normalizeNtnCnic($state))
                             ->regex(\App\Services\FbrValidationService::NTN_CNIC_REGEX)
                             ->validationMessages([
-                                'regex' => 'The NTN / CNIC must be a 7-character NTN (e.g. 1234567 or G535727) or 13-digit CNIC.',
+                                'regex' => 'The NTN / CNIC must be a 7-character NTN (e.g. 1234567 or A1234567) or 13-digit CNIC.',
                             ])
                             ->required()
                             ->maxLength(20),

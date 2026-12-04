@@ -315,7 +315,7 @@
 
                 <div class="col-md-3">
                     <label class="form-label-xs fw-bold text-uppercase">BUYER NTN / CNIC</label>
-                    <input type="text" name="buyer_ntn_cnic" id="buyer_ntn_cnic" class="form-control form-control-sm" value="{{ old('buyer_ntn_cnic', $invoice->buyer_ntn_cnic) }}" placeholder="7-char NTN (e.g. G535727) or 13-digit CNIC">
+                    <input type="text" name="buyer_ntn_cnic" id="buyer_ntn_cnic" class="form-control form-control-sm" value="{{ old('buyer_ntn_cnic', $invoice->buyer_ntn_cnic) }}" placeholder="7-char NTN (e.g. A1234567) or 13-digit CNIC">
                     <div class="form-helper-xs">7-character NTN (letters + digits allowed) or 13-digit CNIC; optional for unregistered buyers</div>
                 </div>
 

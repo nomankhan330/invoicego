@@ -340,8 +340,8 @@
                 <div class="row g-2 mb-3">
                     <div class="col-md-6">
                         <label for="ntn_cnic" class="form-label small fw-semibold text-dark mb-1">NTN / CNIC <span class="text-danger">*</span></label>
-                        <input type="text" class="form-control form-control-custom" id="ntn_cnic" name="ntn_cnic" value="{{ old('ntn_cnic') }}" placeholder="1234567 or G535727" required>
-                        <div class="text-muted" style="font-size: 11px;">7-character NTN (e.g. 1234567 or G535727) or 13-digit CNIC</div>
+                        <input type="text" class="form-control form-control-custom" id="ntn_cnic" name="ntn_cnic" value="{{ old('ntn_cnic') }}" placeholder="1234567 or A1234567" required>
+                        <div class="text-muted" style="font-size: 11px;">7-character NTN (e.g. 1234567 or A1234567) or 13-digit CNIC</div>
                     </div>
                     <div class="col-md-6">
                         <label for="strn" class="form-label small fw-semibold text-dark mb-1">STRN</label>

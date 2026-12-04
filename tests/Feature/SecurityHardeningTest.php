@@ -261,16 +261,16 @@ class SecurityHardeningTest extends TestCase
     public function test_alphanumeric_company_ntn_is_accepted_and_normalized_across_application(): void
     {
         // Unit validation checks
-        $this->assertTrue(\App\Services\FbrValidationService::isValidNtnCnic('G535727'));
-        $this->assertTrue(\App\Services\FbrValidationService::isValidNtnCnic('g535727'));
+        $this->assertTrue(\App\Services\FbrValidationService::isValidNtnCnic('A123456'));
+        $this->assertTrue(\App\Services\FbrValidationService::isValidNtnCnic('a123456'));
         $this->assertTrue(\App\Services\FbrValidationService::isValidNtnCnic('1234567'));
         $this->assertTrue(\App\Services\FbrValidationService::isValidNtnCnic('3530269862297'));
         $this->assertTrue(\App\Services\FbrValidationService::isValidNtnCnic('35302-6986229-7'));
-        $this->assertTrue(\App\Services\FbrValidationService::isNtn('G535727'));
+        $this->assertTrue(\App\Services\FbrValidationService::isNtn('A123456'));
         $this->assertFalse(\App\Services\FbrValidationService::isValidNtnCnic('ABCDEFG'));
-        $this->assertFalse(\App\Services\FbrValidationService::isValidNtnCnic('G53572'));
+        $this->assertFalse(\App\Services\FbrValidationService::isValidNtnCnic('A12345'));
         $this->assertFalse(\App\Services\FbrValidationService::isValidNtnCnic('353026986229A'));
-        $this->assertEquals('G535727', \App\Services\FbrValidationService::normalizeNtnCnic(' g535727 '));
+        $this->assertEquals('A123456', \App\Services\FbrValidationService::normalizeNtnCnic(' a123456 '));
 
         // Registration flow accepts alphanumeric company NTN and normalizes to uppercase
         $regResponse = $this->post(route('register.post'), [
@@ -280,7 +280,7 @@ class SecurityHardeningTest extends TestCase
             'password' => 'StrongPass123!',
             'password_confirmation' => 'StrongPass123!',
             'business_name' => 'Alpha Testing Pvt Ltd',
-            'ntn_cnic' => 'g535727',
+            'ntn_cnic' => 'a123456',
             'strn' => '3277876123456',
             'business_address' => 'Lahore',
             'province' => 'Punjab',
@@ -291,7 +291,7 @@ class SecurityHardeningTest extends TestCase
         $regResponse->assertSessionHasNoErrors();
         $this->assertDatabaseHas('businesses', [
             'name' => 'Alpha Testing Pvt Ltd',
-            'ntn_cnic' => 'G535727',
+            'ntn_cnic' => 'A123456',
         ]);
 
         // Customer creation accepts alphanumeric company NTN
@@ -304,7 +304,7 @@ class SecurityHardeningTest extends TestCase
         $custResponse = $this->post(route('tenant.customers.store'), [
             'name' => 'Beta Company Pvt Ltd',
             'registration_type' => 'registered',
-            'ntn_cnic' => 'G535727',
+            'ntn_cnic' => 'A123456',
             'province' => 'Punjab',
             'address' => 'Karachi',
         ]);
@@ -313,7 +313,7 @@ class SecurityHardeningTest extends TestCase
         $this->assertDatabaseHas('customers', [
             'business_id' => $business->id,
             'name' => 'Beta Company Pvt Ltd',
-            'ntn_cnic' => 'G535727',
+            'ntn_cnic' => 'A123456',
         ]);
     }
 }

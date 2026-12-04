@@ -127,7 +127,7 @@ class AdminPanelAndSpecificationTest extends TestCase
         // Create a second business and invoices in two different months
         $otherBusiness = Business::create([
             'name' => 'Zebra Fertilizers Pvt Ltd',
-            'ntn_cnic' => 'G535727',
+            'ntn_cnic' => 'A123456',
             'province' => 'Sindh',
             'address' => 'Karachi',
             'sector' => 'Fertilizer',
@@ -185,7 +185,7 @@ class AdminPanelAndSpecificationTest extends TestCase
         // Livewire search & month filter assertions
         \Livewire\Livewire::actingAs($this->admin)
             ->test(\App\Filament\Pages\ReportsPage::class)
-            ->set('search', 'G535727')
+            ->set('search', 'A123456')
             ->assertSee('Zebra Fertilizers Pvt Ltd')
             ->assertDontSee($this->business->name)
             ->assertSee('Rs 7,080.00')
@@ -205,7 +205,7 @@ class AdminPanelAndSpecificationTest extends TestCase
     {
         $octBusiness = Business::create([
             'name' => 'October Traders Pvt Ltd',
-            'ntn_cnic' => 'G535727',
+            'ntn_cnic' => 'A123456',
             'province' => 'Punjab',
             'address' => 'Lahore',
             'sector' => 'Services',
@@ -241,7 +241,7 @@ class AdminPanelAndSpecificationTest extends TestCase
             ->assertCanSeeTableRecords([$octBusiness])
             ->assertCanNotSeeTableRecords([$decBusiness])
             ->resetTableFilters()
-            ->searchTable('G535727')
+            ->searchTable('A123456')
             ->assertCanSeeTableRecords([$octBusiness])
             ->assertCanNotSeeTableRecords([$decBusiness]);
     }

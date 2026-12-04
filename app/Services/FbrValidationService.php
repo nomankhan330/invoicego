@@ -11,7 +11,7 @@ use Carbon\Carbon;
 class FbrValidationService implements FbrValidationServiceInterface
 {
     /**
-     * Valid FBR identifier: 7-character NTN (numeric or alphanumeric with at least one digit, e.g. 1234567 or G535727)
+     * Valid FBR identifier: 7-character NTN (numeric or alphanumeric with at least one digit, e.g. 1234567 or A1234567)
      * OR 13-digit CNIC (digits only, e.g. 3530269862297).
      */
     public const NTN_CNIC_REGEX = '/^(?:(?=[A-Za-z0-9]{7}$)(?=.*\d)[A-Za-z0-9]{7}|\d{13})$/';
@@ -61,7 +61,7 @@ class FbrValidationService implements FbrValidationServiceInterface
         $cleanNtn = self::normalizeNtnCnic($customer->ntn_cnic);
 
         if (!$this->validateNtnCnic($cleanNtn)) {
-            $errors[] = "Buyer '{$customer->name}' must have a valid 7-character NTN (e.g. 1234567 or G535727) or 13-digit CNIC (got '{$customer->ntn_cnic}').";
+            $errors[] = "Buyer '{$customer->name}' must have a valid 7-character NTN (e.g. 1234567 or A1234567) or 13-digit CNIC (got '{$customer->ntn_cnic}').";
         }
 
         if ($customer->isRegistered() && self::isCnic($cleanNtn)) {
