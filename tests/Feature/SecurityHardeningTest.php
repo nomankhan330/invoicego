@@ -264,13 +264,20 @@ class SecurityHardeningTest extends TestCase
         $this->assertTrue(\App\Services\FbrValidationService::isValidNtnCnic('A123456'));
         $this->assertTrue(\App\Services\FbrValidationService::isValidNtnCnic('a123456'));
         $this->assertTrue(\App\Services\FbrValidationService::isValidNtnCnic('1234567'));
+        $this->assertTrue(\App\Services\FbrValidationService::isValidNtnCnic('1234567-8'));
+        $this->assertTrue(\App\Services\FbrValidationService::isValidNtnCnic('A123456-7'));
         $this->assertTrue(\App\Services\FbrValidationService::isValidNtnCnic('3530269862297'));
         $this->assertTrue(\App\Services\FbrValidationService::isValidNtnCnic('35302-6986229-7'));
         $this->assertTrue(\App\Services\FbrValidationService::isNtn('A123456'));
+        $this->assertTrue(\App\Services\FbrValidationService::isNtn('A123456-7'));
         $this->assertFalse(\App\Services\FbrValidationService::isValidNtnCnic('ABCDEFG'));
         $this->assertFalse(\App\Services\FbrValidationService::isValidNtnCnic('A12345'));
         $this->assertFalse(\App\Services\FbrValidationService::isValidNtnCnic('353026986229A'));
         $this->assertEquals('A123456', \App\Services\FbrValidationService::normalizeNtnCnic(' a123456 '));
+        $this->assertEquals('A123456', \App\Services\FbrValidationService::normalizeNtnCnic('a123456-7'));
+        $this->assertEquals('1234567', \App\Services\FbrValidationService::normalizeNtnCnic('1234567-8'));
+        $this->assertSame(1, preg_match(\App\Services\FbrValidationService::NTN_CNIC_INPUT_REGEX, 'A123456-7'));
+        $this->assertSame(1, preg_match(\App\Services\FbrValidationService::NTN_CNIC_INPUT_REGEX, '1234567-8'));
 
         // Registration flow accepts alphanumeric company NTN and normalizes to uppercase
         $regResponse = $this->post(route('register.post'), [

@@ -552,9 +552,9 @@ class InvoiceController extends Controller
 
         if ($validated['buyer_type'] === 'registered') {
             if (empty($ntn)) {
-                $errors[] = 'Registered buyer must have a valid 7-character NTN (e.g. 1234567 or A1234567) or 13-digit CNIC.';
+                $errors[] = 'Registered buyer must have a valid 7-character NTN (e.g. 1234567 or A123456) or 13-digit CNIC.';
             } elseif (!\App\Services\FbrValidationService::isValidNtnCnic($ntn)) {
-                $errors[] = 'Registered buyer NTN must be 7 characters (e.g. 1234567 or A1234567) or CNIC must be 13 digits.';
+                $errors[] = 'Registered buyer NTN must be 7 characters (e.g. 1234567 or A123456) or CNIC must be 13 digits.';
             }
         }
 
@@ -672,7 +672,7 @@ class InvoiceController extends Controller
         if (empty($ntn) || !\App\Services\FbrValidationService::isValidNtnCnic($ntn)) {
             return response()->json([
                 'success' => false,
-                'message' => 'Please enter a valid 7-character NTN (e.g. 1234567 or A1234567) or 13-digit CNIC to verify with FBR.',
+                'message' => 'Please enter a valid 7-character NTN (e.g. 1234567 or A123456) or 13-digit CNIC to verify with FBR.',
             ]);
         }
 
@@ -1638,7 +1638,7 @@ class InvoiceController extends Controller
         $cleanNtn = \App\Services\FbrValidationService::normalizeNtnCnic((string) ($payload['buyer_ntn_cnic'] ?? ''));
         if (!$this->validator->validateNtnCnic($cleanNtn)) {
             $buyer = $payload['buyer_name'] ?? 'Buyer';
-            $errors[] = "Buyer '{$buyer}' must have a valid 7-character NTN (e.g. 1234567 or A1234567) or 13-digit CNIC (got '" . ($payload['buyer_ntn_cnic'] ?? '') . "').";
+            $errors[] = "Buyer '{$buyer}' must have a valid 7-character NTN (e.g. 1234567 or A123456) or 13-digit CNIC (got '" . ($payload['buyer_ntn_cnic'] ?? '') . "').";
         }
 
         $items = $payload['items'] ?? [];

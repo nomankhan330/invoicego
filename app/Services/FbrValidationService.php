@@ -11,14 +11,29 @@ use Carbon\Carbon;
 class FbrValidationService implements FbrValidationServiceInterface
 {
     /**
-     * Valid FBR identifier: 7-character NTN (numeric or alphanumeric with at least one digit, e.g. 1234567 or A1234567)
+     * Valid normalized FBR identifier: 7-character NTN (e.g. 1234567 or A123456)
      * OR 13-digit CNIC (digits only, e.g. 3530269862297).
      */
     public const NTN_CNIC_REGEX = '/^(?:(?=[A-Za-z0-9]{7}$)(?=.*\d)[A-Za-z0-9]{7}|\d{13})$/';
 
+    /**
+     * Valid user-entered FBR identifier: accepts 7-char NTN (1234567 / A123456),
+     * dashed NTN with check digit (1234567-8 / A123456-7 — auto-normalized to 7 chars),
+     * or 13-digit CNIC (3530269862297 or 35302-6986229-7).
+     */
+    public const NTN_CNIC_INPUT_REGEX = '/^(?:(?=[A-Za-z0-9]{7}(?:-\d)?$)(?=.*\d)[A-Za-z0-9]{7}(?:-\d)?|\d{13}|\d{5}-\d{7}-\d)$/';
+
     public static function normalizeNtnCnic(?string $value): string
     {
-        return strtoupper((string) preg_replace('/[^A-Za-z0-9]/', '', trim((string) $value)));
+        $trimmed = strtoupper(trim((string) $value));
+
+        // If user entered an 8-digit FBR certificate NTN with check digit (e.g. 1234567-8 or A123456-7),
+        // strip the -checkDigit because FBR DI API requires the 7-character base NTN (1234567 / A123456).
+        if (preg_match('/^([A-Z0-9]{7})-\d$/', $trimmed, $m)) {
+            return $m[1];
+        }
+
+        return (string) preg_replace('/[^A-Z0-9]/', '', $trimmed);
     }
 
     public static function isValidNtnCnic(?string $value): bool
@@ -61,7 +76,7 @@ class FbrValidationService implements FbrValidationServiceInterface
         $cleanNtn = self::normalizeNtnCnic($customer->ntn_cnic);
 
         if (!$this->validateNtnCnic($cleanNtn)) {
-            $errors[] = "Buyer '{$customer->name}' must have a valid 7-character NTN (e.g. 1234567 or A1234567) or 13-digit CNIC (got '{$customer->ntn_cnic}').";
+            $errors[] = "Buyer '{$customer->name}' must have a valid 7-character NTN (e.g. 1234567 or A123456) or 13-digit CNIC (got '{$customer->ntn_cnic}').";
         }
 
         if ($customer->isRegistered() && self::isCnic($cleanNtn)) {

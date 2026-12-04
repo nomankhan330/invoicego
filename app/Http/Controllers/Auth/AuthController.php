@@ -213,7 +213,7 @@ class AuthController extends Controller
                 'max:20',
                 function ($attribute, $value, $fail) {
                     if (!\App\Services\FbrValidationService::isValidNtnCnic((string) $value)) {
-                        $fail('The NTN / CNIC must be a 7-character NTN (e.g. 1234567 or A1234567) or 13-digit CNIC.');
+                        $fail('The NTN / CNIC must be a 7-character NTN (e.g. 1234567 or A123456) or 13-digit CNIC.');
                     }
                 },
             ],
