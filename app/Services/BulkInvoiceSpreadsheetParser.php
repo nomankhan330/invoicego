@@ -878,9 +878,9 @@ class BulkInvoiceSpreadsheetParser
             return 'unregistered';
         }
 
-        $digits = preg_replace('/\D/', '', $buyerNtn);
+        $normalized = FbrValidationService::normalizeNtnCnic($buyerNtn);
 
-        return strlen($digits) === 7 ? 'registered' : 'unregistered';
+        return FbrValidationService::isNtn($normalized) ? 'registered' : 'unregistered';
     }
 
     protected function parsePercentage(?array $cellMeta, float $default): float

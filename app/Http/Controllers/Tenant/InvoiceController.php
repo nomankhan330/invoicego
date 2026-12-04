@@ -401,7 +401,7 @@ class InvoiceController extends Controller
         // Registered / Unregistered validation check
         if (!$isDraftAction) {
             $buyerName = $validated['buyer_name'] ?? 'Buyer';
-            $ntnDigits = preg_replace('/\D/', '', $validated['buyer_ntn_cnic'] ?? '');
+            $ntnDigits = \App\Services\FbrValidationService::normalizeNtnCnic($validated['buyer_ntn_cnic'] ?? '');
             $customer = null;
             if (!empty($validated['customer_id']) || !empty($ntnDigits)) {
                 $customer = $business->customers()
@@ -416,13 +416,13 @@ class InvoiceController extends Controller
                     ->first();
             }
 
-            if ((($customer && $customer->registration_type === 'registered') || strlen($ntnDigits) === 7) && $validated['buyer_type'] === 'unregistered') {
+            if ((($customer && $customer->registration_type === 'registered') || \App\Services\FbrValidationService::isNtn($ntnDigits)) && $validated['buyer_type'] === 'unregistered') {
                 return back()->withInput()->withErrors([
                     'buyer_type' => "{$buyerName} with Registered Error: Buyer has a registered NTN profile. Please select 'Registered'.",
                 ]);
             }
 
-            if (($customer && $customer->registration_type === 'unregistered' && strlen($ntnDigits) === 13) && $validated['buyer_type'] === 'registered') {
+            if (($customer && $customer->registration_type === 'unregistered' && \App\Services\FbrValidationService::isCnic($ntnDigits)) && $validated['buyer_type'] === 'registered') {
                 return back()->withInput()->withErrors([
                     'buyer_type' => "{$buyerName} with Unregistered Error: Buyer is unregistered in FBR ATL. Please select 'Unregistered'.",
                 ]);
@@ -526,7 +526,7 @@ class InvoiceController extends Controller
             $errors[] = 'FBR Business Rule: Invoice date must be in the current calendar month in Pakistan Standard Time.';
         }
 
-        $ntn = preg_replace('/\D/', '', $validated['buyer_ntn_cnic'] ?? '');
+        $ntn = \App\Services\FbrValidationService::normalizeNtnCnic($validated['buyer_ntn_cnic'] ?? '');
         $buyerName = $validated['buyer_name'] ?? 'Buyer';
         $customer = null;
         if (!empty($validated['customer_id']) || !empty($ntn)) {
@@ -542,19 +542,19 @@ class InvoiceController extends Controller
                 ->first();
         }
 
-        if ((($customer && $customer->registration_type === 'registered') || strlen($ntn) === 7) && strtolower($validated['buyer_type']) === 'unregistered') {
+        if ((($customer && $customer->registration_type === 'registered') || \App\Services\FbrValidationService::isNtn($ntn)) && strtolower($validated['buyer_type']) === 'unregistered') {
             $errors[] = "{$buyerName} with Registered Error: Buyer has a registered NTN profile. Please select 'Registered'.";
         }
 
-        if (($customer && $customer->registration_type === 'unregistered' && strlen($ntn) === 13) && strtolower($validated['buyer_type']) === 'registered') {
+        if (($customer && $customer->registration_type === 'unregistered' && \App\Services\FbrValidationService::isCnic($ntn)) && strtolower($validated['buyer_type']) === 'registered') {
             $errors[] = "{$buyerName} with Unregistered Error: Buyer is unregistered in FBR ATL. Please select 'Unregistered'.";
         }
 
         if ($validated['buyer_type'] === 'registered') {
             if (empty($ntn)) {
-                $errors[] = 'Registered buyer must have a valid 7-digit NTN or 13-digit CNIC.';
-            } elseif (strlen($ntn) !== 7 && strlen($ntn) !== 13) {
-                $errors[] = 'Registered buyer NTN must be 7 digits or CNIC must be 13 digits.';
+                $errors[] = 'Registered buyer must have a valid 7-character NTN (e.g. 1234567 or G535727) or 13-digit CNIC.';
+            } elseif (!\App\Services\FbrValidationService::isValidNtnCnic($ntn)) {
+                $errors[] = 'Registered buyer NTN must be 7 characters (e.g. 1234567 or G535727) or CNIC must be 13 digits.';
             }
         }
 
@@ -667,12 +667,12 @@ class InvoiceController extends Controller
 
     public function verifyBuyer(Request $request)
     {
-        $ntn = preg_replace('/\D/', '', $request->get('ntn', ''));
+        $ntn = \App\Services\FbrValidationService::normalizeNtnCnic((string) $request->get('ntn', ''));
 
-        if (empty($ntn) || (strlen($ntn) !== 7 && strlen($ntn) !== 13)) {
+        if (empty($ntn) || !\App\Services\FbrValidationService::isValidNtnCnic($ntn)) {
             return response()->json([
                 'success' => false,
-                'message' => 'Please enter a valid 7-digit NTN or 13-digit CNIC to verify with FBR.',
+                'message' => 'Please enter a valid 7-character NTN (e.g. 1234567 or G535727) or 13-digit CNIC to verify with FBR.',
             ]);
         }
 
@@ -685,7 +685,7 @@ class InvoiceController extends Controller
             'ntn' => $ntn,
             'name' => $customer?->name ?? 'Verified Active Taxpayer',
             'status' => 'Active in FBR ATL',
-            'registration_type' => strlen($ntn) === 7 ? 'registered' : 'unregistered',
+            'registration_type' => \App\Services\FbrValidationService::isNtn($ntn) ? 'registered' : 'unregistered',
             'message' => "FBR ATL status verified: NTN/CNIC {$ntn} is ACTIVE.",
         ]);
     }
@@ -886,7 +886,7 @@ class InvoiceController extends Controller
         // Registered / Unregistered validation check
         if (!$isDraftAction) {
             $buyerName = $validated['buyer_name'] ?? 'Buyer';
-            $ntnDigits = preg_replace('/\D/', '', $validated['buyer_ntn_cnic'] ?? '');
+            $ntnDigits = \App\Services\FbrValidationService::normalizeNtnCnic($validated['buyer_ntn_cnic'] ?? '');
             $customer = null;
             if (!empty($validated['customer_id']) || !empty($ntnDigits)) {
                 $customer = $business->customers()
@@ -901,13 +901,13 @@ class InvoiceController extends Controller
                     ->first();
             }
 
-            if ((($customer && $customer->registration_type === 'registered') || strlen($ntnDigits) === 7) && $validated['buyer_type'] === 'unregistered') {
+            if ((($customer && $customer->registration_type === 'registered') || \App\Services\FbrValidationService::isNtn($ntnDigits)) && $validated['buyer_type'] === 'unregistered') {
                 return back()->withInput()->withErrors([
                     'buyer_type' => "{$buyerName} with Registered Error: Buyer has a registered NTN profile. Please select 'Registered'.",
                 ]);
             }
 
-            if (($customer && $customer->registration_type === 'unregistered' && strlen($ntnDigits) === 13) && $validated['buyer_type'] === 'registered') {
+            if (($customer && $customer->registration_type === 'unregistered' && \App\Services\FbrValidationService::isCnic($ntnDigits)) && $validated['buyer_type'] === 'registered') {
                 return back()->withInput()->withErrors([
                     'buyer_type' => "{$buyerName} with Unregistered Error: Buyer is unregistered in FBR ATL. Please select 'Unregistered'.",
                 ]);
@@ -1635,10 +1635,10 @@ class InvoiceController extends Controller
             $errors[] = "Invoices can only be dated for the current calendar month in Pakistan Standard Time ({$startOfMonth} – {$endOfMonth}).";
         }
 
-        $cleanNtn = preg_replace('/\D/', '', (string) ($payload['buyer_ntn_cnic'] ?? ''));
+        $cleanNtn = \App\Services\FbrValidationService::normalizeNtnCnic((string) ($payload['buyer_ntn_cnic'] ?? ''));
         if (!$this->validator->validateNtnCnic($cleanNtn)) {
             $buyer = $payload['buyer_name'] ?? 'Buyer';
-            $errors[] = "Buyer '{$buyer}' must have a valid 7-digit NTN or 13-digit CNIC (got '" . ($payload['buyer_ntn_cnic'] ?? '') . "').";
+            $errors[] = "Buyer '{$buyer}' must have a valid 7-character NTN (e.g. 1234567 or G535727) or 13-digit CNIC (got '" . ($payload['buyer_ntn_cnic'] ?? '') . "').";
         }
 
         $items = $payload['items'] ?? [];

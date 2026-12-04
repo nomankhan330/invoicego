@@ -332,8 +332,8 @@
 
                 <div class="col-md-3">
                     <label class="form-label-xs fw-bold text-uppercase">BUYER NTN / CNIC</label>
-                    <input type="text" name="buyer_ntn_cnic" id="buyer_ntn_cnic" class="form-control form-control-sm" value="{{ old('buyer_ntn_cnic') }}" placeholder="7-digit NTN or 13-digit CNIC">
-                    <div class="form-helper-xs">7-digit NTN or 13-digit CNIC; optional for unregistered buyers</div>
+                    <input type="text" name="buyer_ntn_cnic" id="buyer_ntn_cnic" class="form-control form-control-sm" value="{{ old('buyer_ntn_cnic') }}" placeholder="7-char NTN (e.g. G535727) or 13-digit CNIC">
+                    <div class="form-helper-xs">7-character NTN (letters + digits allowed) or 13-digit CNIC; optional for unregistered buyers</div>
                 </div>
 
                 <div class="col-md-3">
@@ -557,16 +557,18 @@ document.addEventListener('DOMContentLoaded', function () {
 
     // Buyer Registration Type Validation Check
     function validateBuyerRegistrationType() {
-        const ntnVal = (document.getElementById('buyer_ntn_cnic')?.value || '').replace(/\D/g, '');
+        const ntnVal = (document.getElementById('buyer_ntn_cnic')?.value || '').replace(/[^A-Za-z0-9]/g, '').toUpperCase();
+        const isNtn = /^(?=.*\d)[A-Z0-9]{7}$/.test(ntnVal);
+        const isCnic = /^\d{13}$/.test(ntnVal);
         const buyerName = document.getElementById('buyer_name')?.value.trim() || 'Buyer';
         const buyerType = document.getElementById('buyer_type')?.value;
         const banner = document.getElementById('buyerTypeErrorBanner');
         if (!banner) return;
 
-        if (ntnVal.length === 7 && buyerType === 'unregistered') {
+        if (isNtn && buyerType === 'unregistered') {
             banner.style.display = 'block';
-            banner.innerHTML = `<i class="bi bi-exclamation-triangle-fill me-1"></i> <strong>${buyerName} with Registered Error</strong>: Buyer has a 7-digit NTN and is registered in FBR. Please select 'Registered'.`;
-        } else if (ntnVal.length === 13 && buyerType === 'registered') {
+            banner.innerHTML = `<i class="bi bi-exclamation-triangle-fill me-1"></i> <strong>${buyerName} with Registered Error</strong>: Buyer has a 7-character NTN and is registered in FBR. Please select 'Registered'.`;
+        } else if (isCnic && buyerType === 'registered') {
             banner.style.display = 'block';
             banner.innerHTML = `<i class="bi bi-exclamation-triangle-fill me-1"></i> <strong>${buyerName} with Unregistered Error</strong>: Buyer is unregistered in FBR ATL. Please select 'Unregistered'.`;
         } else {

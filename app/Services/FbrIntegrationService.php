@@ -1090,10 +1090,10 @@ class FbrIntegrationService implements FbrIntegrationServiceInterface
 
     public function checkBuyerRegistration(string $ntnCnic, Business $business): array
     {
-        $clean = preg_replace('/\D/', '', $ntnCnic);
+        $clean = FbrValidationService::normalizeNtnCnic($ntnCnic);
 
         // Simulation or live PRAL taxpayer verification
-        $isRegistered = strlen($clean) === 7;
+        $isRegistered = FbrValidationService::isNtn($clean);
 
         return [
             'ntn_cnic' => $clean,

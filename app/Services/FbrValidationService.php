@@ -10,6 +10,38 @@ use Carbon\Carbon;
 
 class FbrValidationService implements FbrValidationServiceInterface
 {
+    /**
+     * Valid FBR identifier: 7-character NTN (numeric or alphanumeric with at least one digit, e.g. 1234567 or G535727)
+     * OR 13-digit CNIC (digits only, e.g. 3530269862297).
+     */
+    public const NTN_CNIC_REGEX = '/^(?:(?=[A-Za-z0-9]{7}$)(?=.*\d)[A-Za-z0-9]{7}|\d{13})$/';
+
+    public static function normalizeNtnCnic(?string $value): string
+    {
+        return strtoupper((string) preg_replace('/[^A-Za-z0-9]/', '', trim((string) $value)));
+    }
+
+    public static function isValidNtnCnic(?string $value): bool
+    {
+        $clean = self::normalizeNtnCnic($value);
+
+        return preg_match(self::NTN_CNIC_REGEX, $clean) === 1;
+    }
+
+    public static function isNtn(?string $value): bool
+    {
+        $clean = self::normalizeNtnCnic($value);
+
+        return preg_match('/^(?=.*\d)[A-Za-z0-9]{7}$/', $clean) === 1;
+    }
+
+    public static function isCnic(?string $value): bool
+    {
+        $clean = self::normalizeNtnCnic($value);
+
+        return preg_match('/^\d{13}$/', $clean) === 1;
+    }
+
     public function isCurrentMonthInPakistan(string|\DateTimeInterface $date): bool
     {
         $pktNow = Carbon::now('Asia/Karachi');
@@ -20,21 +52,20 @@ class FbrValidationService implements FbrValidationServiceInterface
 
     public function validateNtnCnic(string $ntnCnic): bool
     {
-        $clean = preg_replace('/\D/', '', $ntnCnic);
-        return strlen($clean) === 7 || strlen($clean) === 13;
+        return self::isValidNtnCnic($ntnCnic);
     }
 
     public function validateBuyerRegistrationType(Customer $customer, Business $business): array
     {
         $errors = [];
-        $cleanNtn = preg_replace('/\D/', '', $customer->ntn_cnic);
+        $cleanNtn = self::normalizeNtnCnic($customer->ntn_cnic);
 
         if (!$this->validateNtnCnic($cleanNtn)) {
-            $errors[] = "Buyer '{$customer->name}' must have a valid 7-digit NTN or 13-digit CNIC (got '{$customer->ntn_cnic}').";
+            $errors[] = "Buyer '{$customer->name}' must have a valid 7-character NTN (e.g. 1234567 or G535727) or 13-digit CNIC (got '{$customer->ntn_cnic}').";
         }
 
-        if ($customer->isRegistered() && strlen($cleanNtn) === 13) {
-            // Under FBR rules, businesses registered for sales tax usually hold a 7-digit NTN
+        if ($customer->isRegistered() && self::isCnic($cleanNtn)) {
+            // Under FBR rules, businesses registered for sales tax usually hold a 7-character NTN
             // but CNIC can also be accepted for individual sole-proprietors.
         }
 

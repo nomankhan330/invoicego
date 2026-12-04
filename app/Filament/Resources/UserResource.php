@@ -101,9 +101,13 @@ class UserResource extends Resource
 
                         Forms\Components\TextInput::make('business_ntn')
                             ->label('NTN Number')
-                            ->placeholder('7-digit NTN or 13-digit CNIC')
-                            ->helperText('Digits only (7-digit NTN or 13-digit CNIC)')
-                            ->regex('/^\d{7}$|^\d{13}$/')
+                            ->placeholder('7-character NTN (e.g. G535727) or 13-digit CNIC')
+                            ->helperText('7-character NTN (letters + digits allowed) or 13-digit CNIC')
+                            ->dehydrateStateUsing(fn (?string $state): string => \App\Services\FbrValidationService::normalizeNtnCnic($state))
+                            ->regex(\App\Services\FbrValidationService::NTN_CNIC_REGEX)
+                            ->validationMessages([
+                                'regex' => 'The NTN / CNIC must be a 7-character NTN (e.g. 1234567 or G535727) or 13-digit CNIC.',
+                            ])
                             ->unique(table: Business::class, column: 'ntn_cnic')
                             ->required(fn (string $operation): bool => $operation === 'create')
                             ->maxLength(20),

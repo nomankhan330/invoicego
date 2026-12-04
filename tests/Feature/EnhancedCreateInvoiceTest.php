@@ -108,7 +108,7 @@ class EnhancedCreateInvoiceTest extends TestCase
         $response->assertSee('SAVED CUSTOMER');
         $response->assertSee('Search and select, or type a new buyer below');
         $response->assertSee('BUYER NTN / CNIC');
-        $response->assertSee('7-digit NTN or 13-digit CNIC; optional for unregistered buyers');
+        $response->assertSee('7-character NTN (letters + digits allowed) or 13-digit CNIC; optional for unregistered buyers');
         $response->assertSee('BUYER NAME');
         $response->assertSee('BUYER PROVINCE');
         $response->assertDontSee('Verify registration with FBR');

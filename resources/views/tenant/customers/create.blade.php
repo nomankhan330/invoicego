@@ -26,7 +26,7 @@
                 <div class="row g-3 mb-3">
                     <div class="col-md-6">
                         <label for="ntn_cnic" class="form-label">NTN / CNIC <span class="text-danger">*</span></label>
-                        <input type="text" class="form-control" id="ntn_cnic" name="ntn_cnic" value="{{ old('ntn_cnic') }}" placeholder="7-digit NTN or 13-digit CNIC" required>
+                        <input type="text" class="form-control" id="ntn_cnic" name="ntn_cnic" value="{{ old('ntn_cnic') }}" placeholder="7-character NTN (e.g. G535727) or 13-digit CNIC" required>
                     </div>
                     <div class="col-md-6">
                         <label for="registration_type" class="form-label">FBR Registration Type <span class="text-danger">*</span></label>

@@ -39,7 +39,7 @@ class CreateBusiness extends CreateRecord
 
         return DB::transaction(function () use ($data, $ownerMode, $ownerName, $ownerPhone, $ownerEmail, $ownerPassword, $existingOwnerId) {
             $data['uuid'] = (string) Str::uuid();
-            $data['ntn_cnic'] = preg_replace('/\D/', '', (string) ($data['ntn_cnic'] ?? ''));
+            $data['ntn_cnic'] = \App\Services\FbrValidationService::normalizeNtnCnic((string) ($data['ntn_cnic'] ?? ''));
             if (is_array($data['sector'] ?? null)) {
                 $data['sector'] = implode(', ', array_values(array_unique(array_filter(array_map('trim', $data['sector'])))));
             }

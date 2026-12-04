@@ -257,4 +257,63 @@ class SecurityHardeningTest extends TestCase
         $csvContent = $response->streamedContent();
         $this->assertStringContainsString("'=CMD|", $csvContent);
     }
+
+    public function test_alphanumeric_company_ntn_is_accepted_and_normalized_across_application(): void
+    {
+        // Unit validation checks
+        $this->assertTrue(\App\Services\FbrValidationService::isValidNtnCnic('G535727'));
+        $this->assertTrue(\App\Services\FbrValidationService::isValidNtnCnic('g535727'));
+        $this->assertTrue(\App\Services\FbrValidationService::isValidNtnCnic('1234567'));
+        $this->assertTrue(\App\Services\FbrValidationService::isValidNtnCnic('3530269862297'));
+        $this->assertTrue(\App\Services\FbrValidationService::isValidNtnCnic('35302-6986229-7'));
+        $this->assertTrue(\App\Services\FbrValidationService::isNtn('G535727'));
+        $this->assertFalse(\App\Services\FbrValidationService::isValidNtnCnic('ABCDEFG'));
+        $this->assertFalse(\App\Services\FbrValidationService::isValidNtnCnic('G53572'));
+        $this->assertFalse(\App\Services\FbrValidationService::isValidNtnCnic('353026986229A'));
+        $this->assertEquals('G535727', \App\Services\FbrValidationService::normalizeNtnCnic(' g535727 '));
+
+        // Registration flow accepts alphanumeric company NTN and normalizes to uppercase
+        $regResponse = $this->post(route('register.post'), [
+            'name' => 'Test Company Owner',
+            'phone' => '03001234567',
+            'email' => 'alphanum-company@example.com',
+            'password' => 'StrongPass123!',
+            'password_confirmation' => 'StrongPass123!',
+            'business_name' => 'Alpha Testing Pvt Ltd',
+            'ntn_cnic' => 'g535727',
+            'strn' => '3277876123456',
+            'business_address' => 'Lahore',
+            'province' => 'Punjab',
+            'sector' => 'All Other Sectors',
+            'business_natures' => ['Manufacturer'],
+        ]);
+
+        $regResponse->assertSessionHasNoErrors();
+        $this->assertDatabaseHas('businesses', [
+            'name' => 'Alpha Testing Pvt Ltd',
+            'ntn_cnic' => 'G535727',
+        ]);
+
+        // Customer creation accepts alphanumeric company NTN
+        $user = User::factory()->create();
+        $business = $this->makeBusiness('Seller Co');
+        $user->businesses()->attach($business->id, ['role' => 'owner']);
+        $this->actingAs($user);
+        app(TenantServiceInterface::class)->setActiveBusiness($business);
+
+        $custResponse = $this->post(route('tenant.customers.store'), [
+            'name' => 'Beta Company Pvt Ltd',
+            'registration_type' => 'registered',
+            'ntn_cnic' => 'G535727',
+            'province' => 'Punjab',
+            'address' => 'Karachi',
+        ]);
+
+        $custResponse->assertSessionHasNoErrors();
+        $this->assertDatabaseHas('customers', [
+            'business_id' => $business->id,
+            'name' => 'Beta Company Pvt Ltd',
+            'ntn_cnic' => 'G535727',
+        ]);
+    }
 }

@@ -207,7 +207,16 @@ class AuthController extends Controller
 
             // Business details
             'business_name' => ['required', 'string', 'max:255'],
-            'ntn_cnic' => ['required', 'string', 'max:20', 'regex:/^\d{7}$|^\d{13}$/'],
+            'ntn_cnic' => [
+                'required',
+                'string',
+                'max:20',
+                function ($attribute, $value, $fail) {
+                    if (!\App\Services\FbrValidationService::isValidNtnCnic((string) $value)) {
+                        $fail('The NTN / CNIC must be a 7-character NTN (e.g. 1234567 or G535727) or 13-digit CNIC.');
+                    }
+                },
+            ],
             'strn' => ['nullable', 'string', 'max:50'],
             'business_address' => ['required', 'string'],
             'province' => ['required', 'string', 'max:100'],
@@ -215,7 +224,6 @@ class AuthController extends Controller
             'business_natures' => ['required', 'array', 'min:1'],
             'is_retailer_registered' => ['nullable', 'boolean'],
         ], [
-            'ntn_cnic.regex' => 'The NTN / CNIC must be either a 7-digit NTN or 13-digit CNIC containing digits only.',
             'password.min' => 'Password must be at least 10 characters with letters and numbers.',
             'business_natures.required' => 'Please select at least one business nature checkbox.',
         ]);
@@ -229,7 +237,7 @@ class AuthController extends Controller
 
         $businessData = [
             'name' => $validated['business_name'],
-            'ntn_cnic' => preg_replace('/\D/', '', $validated['ntn_cnic']),
+            'ntn_cnic' => \App\Services\FbrValidationService::normalizeNtnCnic($validated['ntn_cnic']),
             'strn' => $validated['strn'] ?? null,
             'address' => $validated['business_address'],
             'province' => $validated['province'],

@@ -55,7 +55,7 @@ class CreateUser extends CreateRecord
         // Extract Business, Subscription & FBR fields
         $businessName = trim((string) ($data['business_name'] ?? ''));
         $businessType = $data['business_type'] ?? 'Company';
-        $ntnNumber = preg_replace('/\D/', '', (string) ($data['business_ntn'] ?? ''));
+        $ntnNumber = \App\Services\FbrValidationService::normalizeNtnCnic((string) ($data['business_ntn'] ?? ''));
         $strnNumber = $data['business_strn'] ?? null;
         $businessAddress = $data['business_address'] ?? '';
         $businessCity = $data['business_city'] ?? null;

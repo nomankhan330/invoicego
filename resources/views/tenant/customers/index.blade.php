@@ -600,7 +600,7 @@
                         <div class="col-md-6">
                             <label for="cust_ntn" class="form-label fw-semibold small">NTN / CNIC</label>
                             <input type="text" class="form-control font-monospace" id="cust_ntn" name="ntn_cnic" value="{{ old('ntn_cnic') }}" placeholder="7-digit NTN or 13-digit CNIC">
-                            <div class="form-text" style="font-size: 11.5px;">7-digit NTN or 13-digit CNIC; required for registered buyers</div>
+                            <div class="form-text" style="font-size: 11.5px;">7-character NTN (letters + digits allowed) or 13-digit CNIC; required for registered buyers</div>
                         </div>
                         <div class="col-md-6">
                             <label for="cust_strn" class="form-label fw-semibold small">STRN</label>
@@ -692,7 +692,7 @@
                         <div class="col-md-6">
                             <label class="form-label fw-semibold small">NTN / CNIC</label>
                             <input type="text" class="form-control font-monospace" id="edit_cust_ntn" name="ntn_cnic">
-                            <div class="form-text" style="font-size: 11.5px;">7-digit NTN or 13-digit CNIC; required for registered buyers</div>
+                            <div class="form-text" style="font-size: 11.5px;">7-character NTN (letters + digits allowed) or 13-digit CNIC; required for registered buyers</div>
                         </div>
                         <div class="col-md-6">
                             <label class="form-label fw-semibold small">STRN</label>

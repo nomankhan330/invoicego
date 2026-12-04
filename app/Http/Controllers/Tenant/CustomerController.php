@@ -96,9 +96,8 @@ class CustomerController extends Controller
                         $fail('The NTN / CNIC is required for registered buyers.');
                     }
                     if (!empty($value)) {
-                        $clean = preg_replace('/\D/', '', $value);
-                        if (strlen($clean) !== 7 && strlen($clean) !== 13) {
-                            $fail('The NTN / CNIC must be 7 digits (NTN) or 13 digits (CNIC).');
+                        if (!\App\Services\FbrValidationService::isValidNtnCnic((string) $value)) {
+                            $fail('The NTN / CNIC must be a 7-character NTN (e.g. 1234567 or G535727) or 13-digit CNIC.');
                         }
                     }
                 },
@@ -114,7 +113,7 @@ class CustomerController extends Controller
         $customer = $business->customers()->create([
             'name' => $validated['name'],
             'registration_type' => $validated['registration_type'],
-            'ntn_cnic' => !empty($validated['ntn_cnic']) ? preg_replace('/\D/', '', $validated['ntn_cnic']) : null,
+            'ntn_cnic' => !empty($validated['ntn_cnic']) ? \App\Services\FbrValidationService::normalizeNtnCnic($validated['ntn_cnic']) : null,
             'strn' => $validated['strn'] ?? null,
             'province' => $validated['province'],
             'category' => $validated['category'] ?? null,
@@ -151,9 +150,8 @@ class CustomerController extends Controller
                         $fail('The NTN / CNIC is required for registered buyers.');
                     }
                     if (!empty($value)) {
-                        $clean = preg_replace('/\D/', '', $value);
-                        if (strlen($clean) !== 7 && strlen($clean) !== 13) {
-                            $fail('The NTN / CNIC must be 7 digits (NTN) or 13 digits (CNIC).');
+                        if (!\App\Services\FbrValidationService::isValidNtnCnic((string) $value)) {
+                            $fail('The NTN / CNIC must be a 7-character NTN (e.g. 1234567 or G535727) or 13-digit CNIC.');
                         }
                     }
                 },
@@ -169,7 +167,7 @@ class CustomerController extends Controller
         $customer->update([
             'name' => $validated['name'],
             'registration_type' => $validated['registration_type'],
-            'ntn_cnic' => !empty($validated['ntn_cnic']) ? preg_replace('/\D/', '', $validated['ntn_cnic']) : null,
+            'ntn_cnic' => !empty($validated['ntn_cnic']) ? \App\Services\FbrValidationService::normalizeNtnCnic($validated['ntn_cnic']) : null,
             'strn' => $validated['strn'] ?? null,
             'province' => $validated['province'],
             'category' => $validated['category'] ?? null,
