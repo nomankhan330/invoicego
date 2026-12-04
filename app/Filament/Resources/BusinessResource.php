@@ -6,12 +6,14 @@ use App\Filament\Resources\BusinessResource\Pages;
 use App\Models\ActivityLog;
 use App\Models\Business;
 use App\Models\User;
+use Carbon\Carbon;
 use Filament\Forms;
 use Filament\Forms\Form;
 use Filament\Forms\Get;
 use Filament\Notifications\Notification;
 use Filament\Resources\Resource;
 use Filament\Tables;
+use Filament\Tables\Enums\FiltersLayout;
 use Filament\Tables\Table;
 
 class BusinessResource extends Resource
@@ -316,10 +318,44 @@ class BusinessResource extends Resource
             ]);
     }
 
+    /**
+     * Build month options (last 12 months + any months present in businesses.created_at), newest first.
+     *
+     * @return array<string, string>
+     */
+    public static function availableMonthsOptions(): array
+    {
+        $months = [];
+        $now = Carbon::now('Asia/Karachi')->startOfMonth();
+
+        for ($i = 0; $i < 12; $i++) {
+            $dt = $now->copy()->subMonths($i);
+            $months[$dt->format('Y-m')] = $dt->format('F Y');
+        }
+
+        $dates = Business::query()
+            ->whereNotNull('created_at')
+            ->pluck('created_at');
+
+        foreach ($dates as $date) {
+            try {
+                $dt = Carbon::parse($date)->timezone('Asia/Karachi')->startOfMonth();
+                $months[$dt->format('Y-m')] = $dt->format('F Y');
+            } catch (\Throwable) {
+                // Skip unparseable timestamps
+            }
+        }
+
+        krsort($months);
+
+        return $months;
+    }
+
     public static function table(Table $table): Table
     {
         return $table
             ->defaultSort('created_at', 'desc')
+            ->searchPlaceholder('Search business, owner, email, NTN / CNIC, or province...')
             ->columns([
                 Tables\Columns\TextColumn::make('name')
                     ->label('Business')
@@ -397,6 +433,25 @@ class BusinessResource extends Resource
                     ->sortable(),
             ])
             ->filters([
+                Tables\Filters\SelectFilter::make('registered_month')
+                    ->label('Month (User Data)')
+                    ->placeholder('All Time (All Months)')
+                    ->options(fn () => self::availableMonthsOptions())
+                    ->query(function (\Illuminate\Database\Eloquent\Builder $query, array $data): \Illuminate\Database\Eloquent\Builder {
+                        $month = trim((string) ($data['value'] ?? ''));
+                        if ($month === '' || !preg_match('/^\d{4}-\d{2}$/', $month)) {
+                            return $query;
+                        }
+
+                        try {
+                            $start = Carbon::createFromFormat('Y-m', $month, 'Asia/Karachi')->startOfMonth()->utc();
+                            $end = Carbon::createFromFormat('Y-m', $month, 'Asia/Karachi')->endOfMonth()->utc();
+
+                            return $query->whereBetween('businesses.created_at', [$start, $end]);
+                        } catch (\Throwable) {
+                            return $query;
+                        }
+                    }),
                 Tables\Filters\SelectFilter::make('status')
                     ->options([
                         'pending' => 'Pending Approval',
@@ -414,7 +469,8 @@ class BusinessResource extends Resource
                     }),
                 Tables\Filters\SelectFilter::make('province')
                     ->options(self::provincesOptions()),
-            ])
+            ], layout: FiltersLayout::AboveContent)
+            ->filtersFormColumns(4)
             ->actions([
                 Tables\Actions\Action::make('approve')
                     ->label('Approve')

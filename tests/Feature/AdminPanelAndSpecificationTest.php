@@ -201,6 +201,51 @@ class AdminPanelAndSpecificationTest extends TestCase
             ->assertSee('Zebra Fertilizers Pvt Ltd');
     }
 
+    public function test_businesses_approval_page_has_search_and_month_filter(): void
+    {
+        $octBusiness = Business::create([
+            'name' => 'October Traders Pvt Ltd',
+            'ntn_cnic' => 'G535727',
+            'province' => 'Punjab',
+            'address' => 'Lahore',
+            'sector' => 'Services',
+            'business_natures' => ['Other'],
+            'status' => 'approved',
+        ]);
+        \Illuminate\Support\Facades\DB::table('businesses')
+            ->where('id', $octBusiness->id)
+            ->update(['created_at' => '2026-10-15 08:00:00']);
+
+        $decBusiness = Business::create([
+            'name' => 'December Mills Pvt Ltd',
+            'ntn_cnic' => '7778889',
+            'province' => 'Sindh',
+            'address' => 'Karachi',
+            'sector' => 'FMCG',
+            'business_natures' => ['Manufacturer'],
+            'status' => 'approved',
+        ]);
+        \Illuminate\Support\Facades\DB::table('businesses')
+            ->where('id', $decBusiness->id)
+            ->update(['created_at' => '2026-12-03 08:00:00']);
+
+        $this->actingAs($this->admin)
+            ->get('/admin/businesses')
+            ->assertStatus(200)
+            ->assertSee('Month (User Data)')
+            ->assertSee('All Time (All Months)');
+
+        \Livewire\Livewire::actingAs($this->admin)
+            ->test(\App\Filament\Resources\BusinessResource\Pages\ListBusinesses::class)
+            ->filterTable('registered_month', '2026-10')
+            ->assertCanSeeTableRecords([$octBusiness])
+            ->assertCanNotSeeTableRecords([$decBusiness])
+            ->resetTableFilters()
+            ->searchTable('G535727')
+            ->assertCanSeeTableRecords([$octBusiness])
+            ->assertCanNotSeeTableRecords([$decBusiness]);
+    }
+
     public function test_registered_unregistered_mismatch_error_handling(): void
     {
         $customer = Customer::create([
