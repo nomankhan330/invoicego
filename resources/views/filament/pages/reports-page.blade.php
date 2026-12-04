@@ -221,10 +221,142 @@
                 padding: 20px 26px;
                 border-bottom: 1px solid var(--rp-card-border);
                 display: flex;
-                align-items: center;
+                align-items: flex-start;
                 justify-content: space-between;
                 flex-wrap: wrap;
+                gap: 16px;
+            }
+            .rp-table-header-left {
+                display: flex;
+                flex-direction: column;
                 gap: 12px;
+                flex: 1 1 320px;
+            }
+            .rp-table-header-right {
+                display: flex;
+                flex-direction: column;
+                align-items: flex-end;
+                gap: 10px;
+                flex: 0 0 auto;
+            }
+            @media (max-width: 640px) {
+                .rp-table-header-right {
+                    align-items: flex-start;
+                    width: 100%;
+                }
+            }
+            .rp-search-wrap {
+                position: relative;
+                width: 100%;
+                max-width: 380px;
+            }
+            .rp-search-icon {
+                position: absolute;
+                left: 12px;
+                top: 50%;
+                transform: translateY(-50%);
+                color: var(--rp-text-muted);
+                pointer-events: none;
+            }
+            .rp-search-input {
+                width: 100%;
+                background-color: var(--rp-th-bg);
+                border: 1px solid var(--rp-card-border);
+                color: var(--rp-text-main);
+                border-radius: 10px;
+                padding: 9px 34px 9px 36px;
+                font-size: 13px;
+                outline: none;
+                transition: border-color 0.15s ease, box-shadow 0.15s ease;
+            }
+            .rp-search-input::placeholder {
+                color: var(--rp-text-muted);
+            }
+            .rp-search-input:focus {
+                border-color: #1e50ff;
+                box-shadow: 0 0 0 3px rgba(30, 80, 255, 0.15);
+            }
+            .rp-search-clear {
+                position: absolute;
+                right: 10px;
+                top: 50%;
+                transform: translateY(-50%);
+                border: none;
+                background: transparent;
+                color: var(--rp-text-muted);
+                cursor: pointer;
+                padding: 2px;
+                display: inline-flex;
+                align-items: center;
+                justify-content: center;
+            }
+            .rp-search-clear:hover {
+                color: var(--rp-text-main);
+            }
+            .rp-filter-row {
+                display: flex;
+                align-items: center;
+                gap: 8px;
+                flex-wrap: wrap;
+            }
+            .rp-month-select-wrap {
+                position: relative;
+                display: inline-flex;
+                align-items: center;
+            }
+            .rp-month-icon {
+                position: absolute;
+                left: 11px;
+                color: var(--rp-text-muted);
+                pointer-events: none;
+            }
+            .rp-month-select {
+                background-color: var(--rp-th-bg);
+                border: 1px solid var(--rp-card-border);
+                color: var(--rp-text-main);
+                border-radius: 10px;
+                padding: 8px 32px 8px 34px;
+                font-size: 13px;
+                font-weight: 600;
+                cursor: pointer;
+                outline: none;
+                min-width: 210px;
+                transition: border-color 0.15s ease, box-shadow 0.15s ease;
+            }
+            .rp-month-select:focus {
+                border-color: #1e50ff;
+                box-shadow: 0 0 0 3px rgba(30, 80, 255, 0.15);
+            }
+            .rp-reset-btn {
+                border: 1px solid var(--rp-card-border);
+                background-color: transparent;
+                color: var(--rp-text-muted);
+                border-radius: 9px;
+                padding: 8px 12px;
+                font-size: 12px;
+                font-weight: 600;
+                cursor: pointer;
+                transition: all 0.15s ease;
+            }
+            .rp-reset-btn:hover {
+                color: var(--rp-text-main);
+                border-color: #1e50ff;
+            }
+            .rp-period-pill {
+                display: inline-flex;
+                align-items: center;
+                gap: 5px;
+                background-color: rgba(30, 80, 255, 0.12);
+                color: #1e50ff;
+                padding: 2px 9px;
+                border-radius: 9999px;
+                font-size: 11px;
+                font-weight: 700;
+                margin-left: 6px;
+            }
+            .dark .rp-period-pill {
+                background-color: rgba(96, 165, 250, 0.16);
+                color: #60a5fa;
             }
             .rp-table-heading {
                 font-size: 15px;
@@ -433,14 +565,73 @@
         <!-- User / Business Invoicing Reports Table -->
         <div class="rp-table-box">
             <div class="rp-table-header">
-                <div>
-                    <h3 class="rp-table-heading">User-Wise Invoice & Fiscalization Breakdown</h3>
-                    <p class="rp-table-desc">Summary of invoice volume, FBR acceptance metrics, and cumulative sales value per registered business.</p>
+                <div class="rp-table-header-left">
+                    <div>
+                        <h3 class="rp-table-heading">
+                            User-Wise Invoice & Fiscalization Breakdown
+                            @if ($selectedMonth !== '')
+                                <span class="rp-period-pill">{{ $selectedMonthLabel }}</span>
+                            @endif
+                        </h3>
+                        <p class="rp-table-desc">Summary of invoice volume, FBR acceptance metrics, and cumulative sales value per registered business.</p>
+                    </div>
+
+                    <!-- Search Bar below heading -->
+                    <div class="rp-search-wrap">
+                        <svg class="rp-search-icon" width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round">
+                            <circle cx="11" cy="11" r="8"></circle>
+                            <line x1="21" y1="21" x2="16.65" y2="16.65"></line>
+                        </svg>
+                        <input
+                            type="text"
+                            wire:model.live.debounce.300ms="search"
+                            class="rp-search-input"
+                            placeholder="Search business name, NTN / CNIC, or province..."
+                            aria-label="Search businesses"
+                        >
+                        @if ($search !== '')
+                            <button type="button" wire:click="$set('search', '')" class="rp-search-clear" title="Clear search">
+                                <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round">
+                                    <line x1="18" y1="6" x2="6" y2="18"></line>
+                                    <line x1="6" y1="6" x2="18" y2="18"></line>
+                                </svg>
+                            </button>
+                        @endif
+                    </div>
                 </div>
-                <div>
+
+                <div class="rp-table-header-right">
                     <span style="font-size: 12px; font-weight: 600; color: var(--rp-text-muted);">
-                        Total Businesses: <strong>{{ count($businessReports) }}</strong>
+                        Total Businesses: <strong>{{ count($businessReports) }}</strong>@if ($search !== '' && count($businessReports) !== $totalBusinessesAll) <span style="opacity: 0.75;">(of {{ $totalBusinessesAll }})</span>@endif
                     </span>
+
+                    <!-- Month-Wise Filter below Total Businesses -->
+                    <div class="rp-filter-row">
+                        <div class="rp-month-select-wrap">
+                            <svg class="rp-month-icon" width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round">
+                                <rect x="3" y="4" width="18" height="18" rx="2" ry="2"></rect>
+                                <line x1="16" y1="2" x2="16" y2="6"></line>
+                                <line x1="8" y1="2" x2="8" y2="6"></line>
+                                <line x1="3" y1="10" x2="21" y2="10"></line>
+                            </svg>
+                            <select
+                                wire:model.live="selectedMonth"
+                                class="rp-month-select"
+                                aria-label="Filter user data by month"
+                            >
+                                <option value="">All Time (All Months)</option>
+                                @foreach ($availableMonths as $monthKey => $monthLabel)
+                                    <option value="{{ $monthKey }}">{{ $monthLabel }}</option>
+                                @endforeach
+                            </select>
+                        </div>
+
+                        @if ($search !== '' || $selectedMonth !== '')
+                            <button type="button" wire:click="resetFilters" class="rp-reset-btn">
+                                Reset
+                            </button>
+                        @endif
+                    </div>
                 </div>
             </div>
 

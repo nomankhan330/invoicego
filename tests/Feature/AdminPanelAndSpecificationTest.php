@@ -121,6 +121,84 @@ class AdminPanelAndSpecificationTest extends TestCase
         $response->assertSee('Export User Report (CSV)');
         $response->assertSee('rp-card');
         $response->assertSee('rp-theme-toggle');
+        $response->assertSee('Search business name, NTN / CNIC, or province...');
+        $response->assertSee('All Time (All Months)');
+
+        // Create a second business and invoices in two different months
+        $otherBusiness = Business::create([
+            'name' => 'Zebra Fertilizers Pvt Ltd',
+            'ntn_cnic' => 'G535727',
+            'province' => 'Sindh',
+            'address' => 'Karachi',
+            'sector' => 'Fertilizer',
+            'business_natures' => ['Manufacturer'],
+            'status' => 'approved',
+        ]);
+
+        $customer = Customer::create([
+            'business_id' => $otherBusiness->id,
+            'name' => 'Buyer One',
+            'ntn_cnic' => '1234567',
+            'province' => 'Sindh',
+            'address' => 'Karachi',
+            'registration_type' => 'registered',
+        ]);
+
+        Invoice::create([
+            'business_id' => $otherBusiness->id,
+            'customer_id' => $customer->id,
+            'invoice_number' => 'INV-NOV-0001',
+            'invoice_type' => 'standard',
+            'invoice_date' => '2026-11-10',
+            'environment' => 'production',
+            'status' => 'accepted',
+            'buyer_name' => 'Buyer One',
+            'buyer_ntn_cnic' => '1234567',
+            'buyer_province' => 'Sindh',
+            'buyer_type' => 'registered',
+            'sales_value_excl_tax' => 1000,
+            'sales_tax_amount' => 180,
+            'further_tax_amount' => 0,
+            'total_invoice_value' => 1180,
+            'created_by' => $this->admin->id,
+        ]);
+
+        Invoice::create([
+            'business_id' => $otherBusiness->id,
+            'customer_id' => $customer->id,
+            'invoice_number' => 'INV-DEC-0001',
+            'invoice_type' => 'standard',
+            'invoice_date' => '2026-12-03',
+            'environment' => 'production',
+            'status' => 'failed',
+            'buyer_name' => 'Buyer One',
+            'buyer_ntn_cnic' => '1234567',
+            'buyer_province' => 'Sindh',
+            'buyer_type' => 'registered',
+            'sales_value_excl_tax' => 5000,
+            'sales_tax_amount' => 900,
+            'further_tax_amount' => 0,
+            'total_invoice_value' => 5900,
+            'created_by' => $this->admin->id,
+        ]);
+
+        // Livewire search & month filter assertions
+        \Livewire\Livewire::actingAs($this->admin)
+            ->test(\App\Filament\Pages\ReportsPage::class)
+            ->set('search', 'G535727')
+            ->assertSee('Zebra Fertilizers Pvt Ltd')
+            ->assertDontSee($this->business->name)
+            ->assertSee('Rs 7,080.00')
+            ->set('selectedMonth', '2026-11')
+            ->assertSee('November 2026')
+            ->assertSee('Rs 1,180.00')
+            ->assertDontSee('Rs 7,080.00')
+            ->set('selectedMonth', '2026-12')
+            ->assertSee('December 2026')
+            ->assertSee('Rs 5,900.00')
+            ->call('resetFilters')
+            ->assertSee($this->business->name)
+            ->assertSee('Zebra Fertilizers Pvt Ltd');
     }
 
     public function test_registered_unregistered_mismatch_error_handling(): void

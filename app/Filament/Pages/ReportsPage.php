@@ -21,6 +21,10 @@ class ReportsPage extends Page
 
     protected static string $view = 'filament.pages.reports-page';
 
+    public string $search = '';
+
+    public string $selectedMonth = '';
+
     public function getHeading(): string
     {
         return 'Executive Reports & Analytics';
@@ -29,6 +33,110 @@ class ReportsPage extends Page
     public function getSubheading(): string
     {
         return 'Comprehensive metrics on platform registrations, subscription lifecycles, revenue streams, and FBR DI API fiscalization.';
+    }
+
+    public function resetFilters(): void
+    {
+        $this->search = '';
+        $this->selectedMonth = '';
+    }
+
+    /**
+     * Build available months list (last 12 months + any months existing in invoices table), newest first.
+     *
+     * @return array<string, string>
+     */
+    protected function getAvailableMonths(): array
+    {
+        $monthKeys = [];
+        $now = Carbon::now('Asia/Karachi')->startOfMonth();
+
+        for ($i = 0; $i < 12; $i++) {
+            $dt = $now->copy()->subMonths($i);
+            $monthKeys[$dt->format('Y-m')] = $dt->format('F Y');
+        }
+
+        $invoiceDates = Invoice::withoutGlobalScopes()
+            ->whereNotNull('invoice_date')
+            ->pluck('invoice_date');
+
+        foreach ($invoiceDates as $date) {
+            try {
+                $dt = Carbon::parse($date)->startOfMonth();
+                $key = $dt->format('Y-m');
+                $monthKeys[$key] = $dt->format('F Y');
+            } catch (\Throwable) {
+                // Skip unparseable dates
+            }
+        }
+
+        krsort($monthKeys);
+
+        return $monthKeys;
+    }
+
+    /**
+     * Resolve start/end date bounds when a valid YYYY-MM month is selected.
+     *
+     * @return array{0: string, 1: string}|null
+     */
+    protected function getSelectedMonthBounds(): ?array
+    {
+        $month = trim($this->selectedMonth);
+        if ($month === '' || !preg_match('/^\d{4}-\d{2}$/', $month)) {
+            return null;
+        }
+
+        try {
+            $start = Carbon::createFromFormat('Y-m', $month, 'Asia/Karachi')->startOfMonth();
+            $end = $start->copy()->endOfMonth();
+
+            return [$start->toDateString(), $end->toDateString()];
+        } catch (\Throwable) {
+            return null;
+        }
+    }
+
+    protected function buildBusinessReportsQuery()
+    {
+        $monthBounds = $this->getSelectedMonthBounds();
+
+        $applyMonthScope = function ($q) use ($monthBounds) {
+            $q->withoutGlobalScopes();
+            if ($monthBounds !== null) {
+                $q->whereDate('invoice_date', '>=', $monthBounds[0])
+                    ->whereDate('invoice_date', '<=', $monthBounds[1]);
+            }
+        };
+
+        $query = Business::query()
+            ->withCount(['invoices as total_invoices' => $applyMonthScope])
+            ->withCount([
+                'invoices as accepted_invoices' => function ($q) use ($applyMonthScope) {
+                    $applyMonthScope($q);
+                    $q->where('status', 'accepted');
+                },
+            ])
+            ->withCount([
+                'invoices as failed_invoices' => function ($q) use ($applyMonthScope) {
+                    $applyMonthScope($q);
+                    $q->where('status', 'failed');
+                },
+            ])
+            ->withSum(['invoices as total_sales' => $applyMonthScope], 'total_invoice_value');
+
+        $term = trim($this->search);
+        if ($term !== '') {
+            $like = '%' . $term . '%';
+            $query->where(function ($q) use ($like) {
+                $q->where('name', 'like', $like)
+                    ->orWhere('ntn_cnic', 'like', $like)
+                    ->orWhere('province', 'like', $like)
+                    ->orWhere('sector', 'like', $like);
+            });
+        }
+
+        return $query->orderBy('id');
     }
 
     public function getViewData(): array
@@ -52,18 +160,18 @@ class ReportsPage extends Page
 
         $totalRevenue = Payment::where('status', 'successful')->sum('amount');
 
-        $acceptedInvoices = Invoice::where('status', 'accepted')->count();
-        $failedInvoices = Invoice::where('status', 'failed')->count();
-        $pendingInvoices = Invoice::whereIn('status', ['pending', 'draft', 'needs_reconciliation'])->count();
-        $totalInvoices = Invoice::count();
+        $acceptedInvoices = Invoice::withoutGlobalScopes()->where('status', 'accepted')->count();
+        $failedInvoices = Invoice::withoutGlobalScopes()->where('status', 'failed')->count();
+        $pendingInvoices = Invoice::withoutGlobalScopes()->whereIn('status', ['pending', 'draft', 'needs_reconciliation'])->count();
+        $totalInvoices = Invoice::withoutGlobalScopes()->count();
         $successRate = $totalInvoices > 0 ? round(($acceptedInvoices / $totalInvoices) * 100, 1) : 100;
 
-        // User / Business invoice breakdown
-        $businessReports = Business::withCount(['invoices as total_invoices'])
-            ->withCount(['invoices as accepted_invoices' => fn ($q) => $q->where('status', 'accepted')])
-            ->withCount(['invoices as failed_invoices' => fn ($q) => $q->where('status', 'failed')])
-            ->withSum('invoices as total_sales', 'total_invoice_value')
-            ->get();
+        $availableMonths = $this->getAvailableMonths();
+        $totalBusinessesAll = Business::count();
+        $businessReports = $this->buildBusinessReportsQuery()->get();
+        $selectedMonthLabel = ($this->selectedMonth !== '' && isset($availableMonths[$this->selectedMonth]))
+            ? $availableMonths[$this->selectedMonth]
+            : 'All Time';
 
         return [
             'todayRegistrations' => $todayRegistrations,
@@ -79,6 +187,9 @@ class ReportsPage extends Page
             'totalInvoices' => $totalInvoices,
             'successRate' => $successRate,
             'businessReports' => $businessReports,
+            'totalBusinessesAll' => $totalBusinessesAll,
+            'availableMonths' => $availableMonths,
+            'selectedMonthLabel' => $selectedMonthLabel,
         ];
     }
 
@@ -95,32 +206,43 @@ class ReportsPage extends Page
 
     public function exportCsv(): StreamedResponse
     {
-        $businesses = Business::withCount(['invoices as total_invoices'])
-            ->withCount(['invoices as accepted_invoices' => fn ($q) => $q->where('status', 'accepted')])
-            ->withCount(['invoices as failed_invoices' => fn ($q) => $q->where('status', 'failed')])
-            ->withSum('invoices as total_sales', 'total_invoice_value')
-            ->get();
+        $businesses = $this->buildBusinessReportsQuery()->get();
+        $availableMonths = $this->getAvailableMonths();
+        $periodLabel = ($this->selectedMonth !== '' && isset($availableMonths[$this->selectedMonth]))
+            ? $availableMonths[$this->selectedMonth]
+            : 'All Time';
+        $fileSuffix = $this->selectedMonth !== '' ? $this->selectedMonth : date('Y-m-d');
 
         $headers = [
             'Content-Type' => 'text/csv',
-            'Content-Disposition' => 'attachment; filename="invoicego_user_reports_' . date('Y-m-d') . '.csv"',
+            'Content-Disposition' => 'attachment; filename="invoicego_user_reports_' . $fileSuffix . '.csv"',
         ];
 
-        return response()->stream(function () use ($businesses) {
+        $sanitizeCsv = static function ($value): string {
+            $str = (string) ($value ?? '');
+            if ($str !== '' && in_array($str[0], ['=', '+', '-', '@', "\t", "\r"], true)) {
+                return "'" . $str;
+            }
+
+            return $str;
+        };
+
+        return response()->stream(function () use ($businesses, $periodLabel, $sanitizeCsv) {
             $handle = fopen('php://output', 'w');
-            fputcsv($handle, ['Business Name', 'NTN/CNIC', 'Province', 'Sector', 'Total Invoices', 'FBR Accepted', 'FBR Failed', 'Total Sales (PKR)', 'Status']);
+            fputcsv($handle, ['Period', 'Business Name', 'NTN/CNIC', 'Province', 'Sector', 'Total Invoices', 'FBR Accepted', 'FBR Failed', 'Total Sales (PKR)', 'Status']);
 
             foreach ($businesses as $b) {
                 fputcsv($handle, [
-                    $b->name,
-                    $b->ntn_cnic,
-                    $b->province,
-                    $b->sector,
+                    $periodLabel,
+                    $sanitizeCsv($b->name),
+                    $sanitizeCsv($b->ntn_cnic),
+                    $sanitizeCsv($b->province),
+                    $sanitizeCsv($b->sector),
                     $b->total_invoices ?? 0,
                     $b->accepted_invoices ?? 0,
                     $b->failed_invoices ?? 0,
                     number_format((float) ($b->total_sales ?? 0), 2),
-                    $b->status,
+                    $sanitizeCsv($b->status),
                 ]);
             }
 
