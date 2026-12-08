@@ -281,6 +281,24 @@ class AdminPanelAndSpecificationTest extends TestCase
             'buyer_ntn_cnic' => '1234567',
             'buyer_type' => 'unregistered',
         ]);
+
+        // Registered buyer holding a 13-digit CNIC must also be allowed without forced mismatch error
+        $cnicPayload = $payload;
+        $cnicPayload['buyer_name'] = 'Registered CNIC Sole Proprietor';
+        $cnicPayload['buyer_ntn_cnic'] = '3530212345678';
+        $cnicPayload['buyer_type'] = 'registered';
+
+        $cnicResponse = $this->actingAs($this->regularUser)
+            ->withSession(['active_business_id' => $this->business->id])
+            ->post(route('tenant.invoices.store'), $cnicPayload);
+
+        $cnicResponse->assertSessionDoesntHaveErrors(['buyer_type']);
+        $this->assertDatabaseHas('invoices', [
+            'business_id' => $this->business->id,
+            'buyer_name' => 'Registered CNIC Sole Proprietor',
+            'buyer_ntn_cnic' => '3530212345678',
+            'buyer_type' => 'registered',
+        ]);
     }
 
     public function test_excel_bulk_invoicing_template_download_and_upload(): void
