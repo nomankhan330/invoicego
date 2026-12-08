@@ -398,37 +398,6 @@ class InvoiceController extends Controller
             ]);
         }
 
-        // Registered / Unregistered validation check
-        if (!$isDraftAction) {
-            $buyerName = $validated['buyer_name'] ?? 'Buyer';
-            $ntnDigits = \App\Services\FbrValidationService::normalizeNtnCnic($validated['buyer_ntn_cnic'] ?? '');
-            $customer = null;
-            if (!empty($validated['customer_id']) || !empty($ntnDigits)) {
-                $customer = $business->customers()
-                    ->where(function ($q) use ($validated, $ntnDigits) {
-                        if (!empty($validated['customer_id'])) {
-                            $q->where('id', $validated['customer_id']);
-                        }
-                        if (!empty($ntnDigits)) {
-                            $q->orWhere('ntn_cnic', $ntnDigits);
-                        }
-                    })
-                    ->first();
-            }
-
-            if ((($customer && $customer->registration_type === 'registered') || \App\Services\FbrValidationService::isNtn($ntnDigits)) && $validated['buyer_type'] === 'unregistered') {
-                return back()->withInput()->withErrors([
-                    'buyer_type' => "{$buyerName} with Registered Error: Buyer has a registered NTN profile. Please select 'Registered'.",
-                ]);
-            }
-
-            if (($customer && $customer->registration_type === 'unregistered' && \App\Services\FbrValidationService::isCnic($ntnDigits)) && $validated['buyer_type'] === 'registered') {
-                return back()->withInput()->withErrors([
-                    'buyer_type' => "{$buyerName} with Unregistered Error: Buyer is unregistered in FBR ATL. Please select 'Unregistered'.",
-                ]);
-            }
-        }
-
         // Always bind the invoice to the business's active effective environment (sandbox vs production)
         $validated['environment'] = $business->getEffectiveEnvironment();
 
@@ -527,28 +496,6 @@ class InvoiceController extends Controller
         }
 
         $ntn = \App\Services\FbrValidationService::normalizeNtnCnic($validated['buyer_ntn_cnic'] ?? '');
-        $buyerName = $validated['buyer_name'] ?? 'Buyer';
-        $customer = null;
-        if (!empty($validated['customer_id']) || !empty($ntn)) {
-            $customer = $business->customers()
-                ->where(function ($q) use ($validated, $ntn) {
-                    if (!empty($validated['customer_id'])) {
-                        $q->where('id', $validated['customer_id']);
-                    }
-                    if (!empty($ntn)) {
-                        $q->orWhere('ntn_cnic', $ntn);
-                    }
-                })
-                ->first();
-        }
-
-        if ((($customer && $customer->registration_type === 'registered') || \App\Services\FbrValidationService::isNtn($ntn)) && strtolower($validated['buyer_type']) === 'unregistered') {
-            $errors[] = "{$buyerName} with Registered Error: Buyer has a registered NTN profile. Please select 'Registered'.";
-        }
-
-        if (($customer && $customer->registration_type === 'unregistered' && \App\Services\FbrValidationService::isCnic($ntn)) && strtolower($validated['buyer_type']) === 'registered') {
-            $errors[] = "{$buyerName} with Unregistered Error: Buyer is unregistered in FBR ATL. Please select 'Unregistered'.";
-        }
 
         if ($validated['buyer_type'] === 'registered') {
             if (empty($ntn)) {
@@ -881,37 +828,6 @@ class InvoiceController extends Controller
             return back()->withInput()->withErrors([
                 'invoice_date' => 'FBR Business Rule: Invoices can only be dated for the current calendar month in Pakistan Standard Time.',
             ]);
-        }
-
-        // Registered / Unregistered validation check
-        if (!$isDraftAction) {
-            $buyerName = $validated['buyer_name'] ?? 'Buyer';
-            $ntnDigits = \App\Services\FbrValidationService::normalizeNtnCnic($validated['buyer_ntn_cnic'] ?? '');
-            $customer = null;
-            if (!empty($validated['customer_id']) || !empty($ntnDigits)) {
-                $customer = $business->customers()
-                    ->where(function ($q) use ($validated, $ntnDigits) {
-                        if (!empty($validated['customer_id'])) {
-                            $q->where('id', $validated['customer_id']);
-                        }
-                        if (!empty($ntnDigits)) {
-                            $q->orWhere('ntn_cnic', $ntnDigits);
-                        }
-                    })
-                    ->first();
-            }
-
-            if ((($customer && $customer->registration_type === 'registered') || \App\Services\FbrValidationService::isNtn($ntnDigits)) && $validated['buyer_type'] === 'unregistered') {
-                return back()->withInput()->withErrors([
-                    'buyer_type' => "{$buyerName} with Registered Error: Buyer has a registered NTN profile. Please select 'Registered'.",
-                ]);
-            }
-
-            if (($customer && $customer->registration_type === 'unregistered' && \App\Services\FbrValidationService::isCnic($ntnDigits)) && $validated['buyer_type'] === 'registered') {
-                return back()->withInput()->withErrors([
-                    'buyer_type' => "{$buyerName} with Unregistered Error: Buyer is unregistered in FBR ATL. Please select 'Unregistered'.",
-                ]);
-            }
         }
 
         $validated['environment'] = $business->getEffectiveEnvironment();

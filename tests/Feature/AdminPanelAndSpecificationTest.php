@@ -248,23 +248,13 @@ class AdminPanelAndSpecificationTest extends TestCase
 
     public function test_registered_unregistered_mismatch_error_handling(): void
     {
-        $customer = Customer::create([
-            'business_id' => $this->business->id,
-            'name' => 'Apex Logistics Registered Buyer',
-            'ntn_cnic' => '7654321', // 7-digit registered NTN
-            'province' => 'Punjab',
-            'address' => 'Lahore',
-            'registration_type' => 'registered',
-        ]);
-
-        // Attempt to create invoice with registered customer but buyer_type marked as unregistered
+        // Unregistered buyer holding a 7-character NTN must be allowed without forced mismatch error
         $payload = [
-            'customer_id' => $customer->id,
-            'buyer_name' => 'Apex Logistics Registered Buyer',
-            'buyer_ntn_cnic' => '7654321',
+            'buyer_name' => 'Walk-in NTN Holder',
+            'buyer_ntn_cnic' => '1234567',
             'buyer_province' => 'Punjab',
             'buyer_address' => 'Lahore',
-            'buyer_type' => 'unregistered', // MISMATCH!
+            'buyer_type' => 'unregistered',
             'invoice_date' => now('Asia/Karachi')->format('Y-m-d'),
             'invoice_type' => 'standard',
             'items' => [
@@ -284,9 +274,13 @@ class AdminPanelAndSpecificationTest extends TestCase
             ->withSession(['active_business_id' => $this->business->id])
             ->post(route('tenant.invoices.store'), $payload);
 
-        $response->assertSessionHasErrors(['buyer_type']);
-        $errorMsg = session('errors')->first('buyer_type');
-        $this->assertStringContainsString('Registered Error', $errorMsg);
+        $response->assertSessionDoesntHaveErrors(['buyer_type']);
+        $this->assertDatabaseHas('invoices', [
+            'business_id' => $this->business->id,
+            'buyer_name' => 'Walk-in NTN Holder',
+            'buyer_ntn_cnic' => '1234567',
+            'buyer_type' => 'unregistered',
+        ]);
     }
 
     public function test_excel_bulk_invoicing_template_download_and_upload(): void
