@@ -89,6 +89,27 @@ class UserResource extends Resource
 
         return $form
             ->schema([
+                // ROLE SELECTOR AT TOP (Shown when Super Admin is logged in)
+                Forms\Components\Section::make('Account Role & Access Type')
+                    ->description('Choose whether to create a Tenant Business User or a Protected Admin / Super Admin account.')
+                    ->visible(fn () => auth()->user()?->isSuperAdmin() ?? false)
+                    ->schema([
+                        Forms\Components\Select::make('admin_role')
+                            ->label('Access Control Role')
+                            ->options([
+                                'user' => 'Business User (Tenant Portal Only)',
+                                'support_staff' => 'Support Staff (Admin View-Only)',
+                                'admin' => 'Admin (Manage Users & Businesses)',
+                                'super_admin' => 'Super Admin (Full System Access)',
+                            ])
+                            ->default('user')
+                            ->live()
+                            ->disabled(fn (?User $record) => $record?->isSuperAdmin() ?? false)
+                            ->dehydrated(fn (?User $record) => !($record?->isSuperAdmin() ?? false))
+                            ->helperText('Select "Super Admin" to create a co-owner Super Admin account (business & FBR fields are not needed and will automatically hide).')
+                            ->columnSpanFull(),
+                    ]),
+
                 // SECTION 1: Business Information (Shown on Create for Business Users)
                 Forms\Components\Section::make('Business Information')
                     ->description('Register the user\'s isolated business profile.')
@@ -150,17 +171,17 @@ class UserResource extends Resource
                             ->columnSpanFull(),
                     ])->columns(2),
 
-                // SECTION 2: Owner Information
-                Forms\Components\Section::make('Owner Information')
+                // SECTION 2: Owner / Personal Information
+                Forms\Components\Section::make(fn (Get $get): string => ($get('admin_role') ?: 'user') === 'user' ? 'Owner Information' : 'Admin / Personal Details')
                     ->schema([
                         Forms\Components\TextInput::make('name')
-                            ->label('Owner Full Name')
+                            ->label(fn (Get $get): string => ($get('admin_role') ?: 'user') === 'user' ? 'Owner Full Name' : 'Full Name')
                             ->placeholder('e.g. Ahmed Khan')
                             ->required()
                             ->maxLength(255),
 
                         Forms\Components\TextInput::make('cnic')
-                            ->label('CNIC Number')
+                            ->label('CNIC Number (Optional)')
                             ->placeholder('35201-1234567-1')
                             ->maxLength(20),
 
@@ -175,7 +196,7 @@ class UserResource extends Resource
                             ->label('Mobile Number')
                             ->placeholder('03001234567')
                             ->tel()
-                            ->required(fn (string $operation): bool => $operation === 'create')
+                            ->required(fn (Get $get, string $operation): bool => self::requiresBusinessProfile($get, $operation))
                             ->maxLength(30),
                     ])->columns(2),
 
@@ -241,7 +262,7 @@ class UserResource extends Resource
                             ->minValue(0)
                             ->default(fn () => (int) SystemSetting::get('default_invoice_limit', 50))
                             ->helperText('Max invoices per month (default 50/month; auto-renews monthly from approval date). Enter 0 for unlimited.')
-                            ->visible(fn (string $operation): bool => $operation === 'create'),
+                            ->visible(fn (Get $get, string $operation): bool => self::requiresBusinessProfile($get, $operation)),
 
                         Forms\Components\Select::make('subscription_plan_id')
                             ->label('Subscription Plan (Optional)')
@@ -256,7 +277,7 @@ class UserResource extends Resource
                             ->preload()
                             ->placeholder('Leave blank — Subscriptions paused during free rollout')
                             ->helperText('Optional while free invoice-limit mode is active.')
-                            ->visible(fn (string $operation): bool => $operation === 'create' && PricingPlan::where('is_active', true)->exists()),
+                            ->visible(fn (Get $get, string $operation): bool => self::requiresBusinessProfile($get, $operation) && PricingPlan::where('is_active', true)->exists()),
 
                         Forms\Components\Select::make('subscription_plan_name')
                             ->label('Subscription Tier (Optional)')
@@ -267,22 +288,7 @@ class UserResource extends Resource
                                 'Enterprise' => 'Enterprise',
                             ])
                             ->placeholder('Optional — Leave blank for Free Quota Mode')
-                            ->visible(fn (string $operation): bool => $operation === 'create' && !PricingPlan::where('is_active', true)->exists()),
-
-                        Forms\Components\Select::make('admin_role')
-                            ->label('Access Control Role')
-                            ->options([
-                                'user' => 'Business User (Tenant Portal Only)',
-                                'support_staff' => 'Support Staff (Admin View-Only)',
-                                'admin' => 'Admin (Manage Users & Businesses)',
-                                'super_admin' => 'Super Admin (Full System Access)',
-                            ])
-                            ->default('user')
-                            ->live()
-                            ->disabled(fn (?User $record) => $record?->isSuperAdmin() ?? false)
-                            ->dehydrated(fn (?User $record) => !($record?->isSuperAdmin() ?? false))
-                            ->visible(fn () => auth()->user()?->isSuperAdmin() ?? false)
-                            ->helperText('Only Super Admins can assign administrative roles. Super Admin accounts are protected against peer modification/deletion.'),
+                            ->visible(fn (Get $get, string $operation): bool => self::requiresBusinessProfile($get, $operation) && !PricingPlan::where('is_active', true)->exists()),
                     ])->columns(2),
 
                 // SECTION 4: FBR Configuration (Shown on Create for Business Users)
