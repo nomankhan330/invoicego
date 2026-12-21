@@ -11,6 +11,7 @@ use App\Models\SystemSetting;
 use App\Models\User;
 use Filament\Forms;
 use Filament\Forms\Form;
+use Filament\Forms\Get;
 use Filament\Notifications\Notification;
 use Filament\Resources\Resource;
 use Filament\Tables;
@@ -50,17 +51,28 @@ class UserResource extends Resource
 
     public static function canEdit(Model $record): bool
     {
-        return auth()->user()?->isAdminManager() ?? false;
+        return $record instanceof User && $record->canBeEditedBy(auth()->user());
     }
 
     public static function canDelete(Model $record): bool
     {
-        return auth()->user()?->isAdminManager() ?? false;
+        return $record instanceof User && $record->canBeRestrictedOrDeletedBy(auth()->user());
     }
 
     public static function canDeleteAny(): bool
     {
         return auth()->user()?->isAdminManager() ?? false;
+    }
+
+    protected static function requiresBusinessProfile(Get $get, string $operation): bool
+    {
+        if ($operation !== 'create') {
+            return false;
+        }
+
+        $role = $get('admin_role') ?: 'user';
+
+        return $role === 'user';
     }
 
     public static function form(Form $form): Form
@@ -77,15 +89,15 @@ class UserResource extends Resource
 
         return $form
             ->schema([
-                // SECTION 1: Business Information (Shown on Create for 1-step registration)
+                // SECTION 1: Business Information (Shown on Create for Business Users)
                 Forms\Components\Section::make('Business Information')
                     ->description('Register the user\'s isolated business profile.')
-                    ->visible(fn (string $operation): bool => $operation === 'create')
+                    ->visible(fn (Get $get, string $operation): bool => self::requiresBusinessProfile($get, $operation))
                     ->schema([
                         Forms\Components\TextInput::make('business_name')
                             ->label('Business Name')
                             ->placeholder('e.g. Al-Madina Trading Co.')
-                            ->required(fn (string $operation): bool => $operation === 'create')
+                            ->required(fn (Get $get, string $operation): bool => self::requiresBusinessProfile($get, $operation))
                             ->maxLength(255),
 
                         Forms\Components\Select::make('business_type')
@@ -97,7 +109,7 @@ class UserResource extends Resource
                                 'AOP' => 'AOP (Association of Persons)',
                             ])
                             ->default('Company')
-                            ->required(fn (string $operation): bool => $operation === 'create'),
+                            ->required(fn (Get $get, string $operation): bool => self::requiresBusinessProfile($get, $operation)),
 
                         Forms\Components\TextInput::make('business_ntn')
                             ->label('NTN Number')
@@ -109,7 +121,7 @@ class UserResource extends Resource
                                 'regex' => 'The NTN / CNIC must be a 7-character NTN (e.g. 1234567 or A123456) or 13-digit CNIC.',
                             ])
                             ->unique(table: Business::class, column: 'ntn_cnic')
-                            ->required(fn (string $operation): bool => $operation === 'create')
+                            ->required(fn (Get $get, string $operation): bool => self::requiresBusinessProfile($get, $operation))
                             ->maxLength(20),
 
                         Forms\Components\TextInput::make('business_strn')
@@ -120,7 +132,7 @@ class UserResource extends Resource
                         Forms\Components\TextInput::make('business_city')
                             ->label('City')
                             ->placeholder('e.g. Lahore, Karachi, Islamabad')
-                            ->required(fn (string $operation): bool => $operation === 'create')
+                            ->required(fn (Get $get, string $operation): bool => self::requiresBusinessProfile($get, $operation))
                             ->maxLength(100),
 
                         Forms\Components\Select::make('business_province')
@@ -128,13 +140,13 @@ class UserResource extends Resource
                             ->options($provinces)
                             ->default('Punjab')
                             ->searchable()
-                            ->required(fn (string $operation): bool => $operation === 'create'),
+                            ->required(fn (Get $get, string $operation): bool => self::requiresBusinessProfile($get, $operation)),
 
                         Forms\Components\Textarea::make('business_address')
                             ->label('Business Address')
                             ->placeholder('Plot / Shop / Office full address')
                             ->rows(2)
-                            ->required(fn (string $operation): bool => $operation === 'create')
+                            ->required(fn (Get $get, string $operation): bool => self::requiresBusinessProfile($get, $operation))
                             ->columnSpanFull(),
                     ])->columns(2),
 
@@ -184,6 +196,8 @@ class UserResource extends Resource
                                 'suspended' => 'Suspended / Blocked',
                             ])
                             ->default('active')
+                            ->disabled(fn (?User $record) => $record?->isSuperAdmin() ?? false)
+                            ->dehydrated(fn (?User $record) => !($record?->isSuperAdmin() ?? false))
                             ->required(),
 
                         Forms\Components\TextInput::make('password')
@@ -264,13 +278,16 @@ class UserResource extends Resource
                                 'super_admin' => 'Super Admin (Full System Access)',
                             ])
                             ->default('user')
+                            ->live()
+                            ->disabled(fn (?User $record) => $record?->isSuperAdmin() ?? false)
+                            ->dehydrated(fn (?User $record) => !($record?->isSuperAdmin() ?? false))
                             ->visible(fn () => auth()->user()?->isSuperAdmin() ?? false)
-                            ->helperText('Only Super Admins can assign administrative roles.'),
+                            ->helperText('Only Super Admins can assign administrative roles. Super Admin accounts are protected against peer modification/deletion.'),
                     ])->columns(2),
 
-                // SECTION 4: FBR Configuration (Shown on Create)
+                // SECTION 4: FBR Configuration (Shown on Create for Business Users)
                 Forms\Components\Section::make('FBR Configuration')
-                    ->visible(fn (string $operation): bool => $operation === 'create')
+                    ->visible(fn (Get $get, string $operation): bool => self::requiresBusinessProfile($get, $operation))
                     ->schema([
                         Forms\Components\Select::make('fbr_registration_status')
                             ->label('FBR Registration Status')
@@ -280,7 +297,7 @@ class UserResource extends Resource
                                 'Unregistered' => 'Unregistered',
                             ])
                             ->default('Registered')
-                            ->required(fn (string $operation): bool => $operation === 'create'),
+                            ->required(fn (Get $get, string $operation): bool => self::requiresBusinessProfile($get, $operation)),
 
                         Forms\Components\Select::make('fbr_environment')
                             ->label('FBR Environment')
@@ -289,7 +306,7 @@ class UserResource extends Resource
                                 'production' => 'Production (Live)',
                             ])
                             ->default('sandbox')
-                            ->required(fn (string $operation): bool => $operation === 'create'),
+                            ->required(fn (Get $get, string $operation): bool => self::requiresBusinessProfile($get, $operation)),
 
                         Forms\Components\TextInput::make('fbr_pos_id')
                             ->label('FBR POS ID (Optional)')
@@ -353,7 +370,7 @@ class UserResource extends Resource
                     ->sortable()
                     ->weight('bold')
                     ->description(fn (User $record): string => match ($record->effectiveAdminRole()) {
-                        'super_admin' => 'Super Admin',
+                        'super_admin' => 'Super Admin (Protected)',
                         'admin' => 'Admin',
                         'support_staff' => 'Support Staff',
                         default => $record->username ? '@' . $record->username : 'Business Owner',
@@ -484,15 +501,19 @@ class UserResource extends Resource
 
                     Tables\Actions\EditAction::make()
                         ->label('Edit User')
-                        ->visible(fn () => auth()->user()?->isAdminManager() ?? false),
+                        ->visible(fn (User $record) => $record->canBeEditedBy(auth()->user())),
 
                     Tables\Actions\Action::make('activate')
                         ->label('Activate Account')
                         ->icon('heroicon-o-check-circle')
                         ->color('success')
-                        ->visible(fn (User $record) => $record->status !== 'active' && (auth()->user()?->isAdminManager() ?? false))
+                        ->visible(fn (User $record) => $record->status !== 'active' && $record->canBeRestrictedOrDeletedBy(auth()->user()))
                         ->requiresConfirmation()
                         ->action(function (User $record) {
+                            if (!$record->canBeRestrictedOrDeletedBy(auth()->user())) {
+                                Notification::make()->title('Action Blocked')->body('Protected Super Admin accounts cannot be modified here.')->danger()->send();
+                                return;
+                            }
                             $record->update(['status' => 'active']);
                             ActivityLog::record('user_activated', "Admin activated account {$record->email}.", ['target_user_id' => $record->id]);
                             Notification::make()->title('Account Activated')->body("{$record->name} is now active.")->success()->send();
@@ -502,11 +523,15 @@ class UserResource extends Resource
                         ->label('Deactivate Account')
                         ->icon('heroicon-o-pause-circle')
                         ->color('warning')
-                        ->visible(fn (User $record) => $record->status === 'active' && (auth()->user()?->isAdminManager() ?? false))
+                        ->visible(fn (User $record) => $record->status === 'active' && $record->canBeRestrictedOrDeletedBy(auth()->user()))
                         ->requiresConfirmation()
                         ->modalHeading('Deactivate User Account')
                         ->modalDescription('Are you sure you want to deactivate this account? The user will not be able to log in until reactivated.')
                         ->action(function (User $record) {
+                            if (!$record->canBeRestrictedOrDeletedBy(auth()->user())) {
+                                Notification::make()->title('Action Blocked')->body('Protected Super Admin accounts cannot be deactivated.')->danger()->send();
+                                return;
+                            }
                             $record->update(['status' => 'inactive']);
                             ActivityLog::record('user_deactivated', "Admin deactivated account {$record->email}.", ['target_user_id' => $record->id]);
                             Notification::make()->title('Account Deactivated')->body("{$record->name} has been marked inactive.")->warning()->send();
@@ -516,11 +541,15 @@ class UserResource extends Resource
                         ->label('Suspend Account')
                         ->icon('heroicon-o-no-symbol')
                         ->color('danger')
-                        ->visible(fn (User $record) => $record->status !== 'suspended' && (auth()->user()?->isAdminManager() ?? false))
+                        ->visible(fn (User $record) => $record->status !== 'suspended' && $record->canBeRestrictedOrDeletedBy(auth()->user()))
                         ->requiresConfirmation()
                         ->modalHeading('Suspend User Account')
                         ->modalDescription('Are you sure you want to suspend this user? They will be immediately blocked from logging in or issuing invoices.')
                         ->action(function (User $record) {
+                            if (!$record->canBeRestrictedOrDeletedBy(auth()->user())) {
+                                Notification::make()->title('Action Blocked')->body('Protected Super Admin accounts cannot be suspended.')->danger()->send();
+                                return;
+                            }
                             $record->update(['status' => 'suspended']);
                             ActivityLog::record('user_suspended', "Admin suspended account {$record->email}.", ['target_user_id' => $record->id]);
                             Notification::make()->title('Account Suspended')->body("{$record->name} has been suspended.")->danger()->send();
@@ -530,7 +559,7 @@ class UserResource extends Resource
                         ->label('Reset Password')
                         ->icon('heroicon-o-key')
                         ->color('gray')
-                        ->visible(fn () => auth()->user()?->isAdminManager() ?? false)
+                        ->visible(fn (User $record) => $record->canBeRestrictedOrDeletedBy(auth()->user()))
                         ->form([
                             Forms\Components\TextInput::make('new_password')
                                 ->label('New Password')
@@ -542,6 +571,10 @@ class UserResource extends Resource
                                 ->helperText('A secure temporary password has been pre-generated. Click eye icon to copy.'),
                         ])
                         ->action(function (User $record, array $data) {
+                            if (!$record->canBeRestrictedOrDeletedBy(auth()->user())) {
+                                Notification::make()->title('Action Blocked')->body('Protected Super Admin passwords cannot be reset by another user.')->danger()->send();
+                                return;
+                            }
                             $record->update(['password' => Hash::make($data['new_password'])]);
                             ActivityLog::record('user_password_reset', "Admin reset password for {$record->email}.", ['target_user_id' => $record->id]);
                             Notification::make()->title('Password Reset Successfully')->body("Password for {$record->name} ({$record->email}) has been updated.")->success()->send();
@@ -647,7 +680,7 @@ class UserResource extends Resource
 
                     Tables\Actions\DeleteAction::make()
                         ->label('Delete Account')
-                        ->visible(fn () => auth()->user()?->isAdminManager() ?? false)
+                        ->visible(fn (User $record) => $record->canBeRestrictedOrDeletedBy(auth()->user()))
                         ->modalHeading('Delete User Account')
                         ->modalDescription('Warning: This will permanently delete the user account and detach associated businesses.')
                         ->requiresConfirmation(),
@@ -656,7 +689,27 @@ class UserResource extends Resource
             ->bulkActions([
                 Tables\Actions\BulkActionGroup::make([
                     Tables\Actions\DeleteBulkAction::make()
-                        ->visible(fn () => auth()->user()?->isAdminManager() ?? false),
+                        ->visible(fn () => auth()->user()?->isAdminManager() ?? false)
+                        ->action(function (\Illuminate\Database\Eloquent\Collection $records) {
+                            $actor = auth()->user();
+                            $deleted = 0;
+                            $skipped = 0;
+                            foreach ($records as $record) {
+                                if ($record instanceof User && $record->canBeRestrictedOrDeletedBy($actor)) {
+                                    $record->delete();
+                                    $deleted++;
+                                } else {
+                                    $skipped++;
+                                }
+                            }
+                            if ($skipped > 0) {
+                                Notification::make()
+                                    ->title('Protected Accounts Skipped')
+                                    ->body("{$deleted} account(s) deleted. {$skipped} protected Super Admin / privileged account(s) cannot be deleted.")
+                                    ->warning()
+                                    ->send();
+                            }
+                        }),
                 ]),
             ]);
     }

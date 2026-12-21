@@ -30,7 +30,7 @@ class ViewUser extends ViewRecord
                         : InvoiceResource::getUrl('index');
                 }),
             Actions\EditAction::make()
-                ->visible(fn () => auth()->user()?->isAdminManager() ?? false),
+                ->visible(fn () => $this->record instanceof User && $this->record->canBeEditedBy(auth()->user())),
         ];
     }
 

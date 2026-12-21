@@ -323,4 +323,98 @@ class SecurityHardeningTest extends TestCase
             'ntn_cnic' => 'A123456',
         ]);
     }
+
+    public function test_co_owner_super_admins_are_visible_audited_and_locked_against_peer_tampering(): void
+    {
+        $superAdmin1 = User::factory()->create([
+            'name' => 'Partner One',
+            'email' => 'partner1@invoicego.pk',
+            'is_super_admin' => true,
+            'admin_role' => 'super_admin',
+            'status' => 'active',
+        ]);
+
+        // Create Super Admin 2 via Artisan CLI
+        $this->artisan('invoicego:create-super-admin', [
+            '--name' => 'Partner Two',
+            '--email' => 'partner2@invoicego.pk',
+            '--password' => 'PartnerTwoPass123!',
+        ])->assertExitCode(0);
+
+        $superAdmin2 = User::where('email', 'partner2@invoicego.pk')->firstOrFail();
+        $this->assertTrue($superAdmin2->isSuperAdmin());
+        $this->assertDatabaseHas('activity_logs', [
+            'user_id' => $superAdmin2->id,
+            'action' => 'super_admin_provisioned',
+        ]);
+
+        // Super Admin can also create another Super Admin via Admin UI without business fields
+        $this->actingAs($superAdmin1);
+        \Livewire\Livewire::test(\App\Filament\Resources\UserResource\Pages\CreateUser::class)
+            ->fillForm([
+                'name' => 'Partner Three',
+                'email' => 'partner3@invoicego.pk',
+                'phone' => '03001234567',
+                'status' => 'active',
+                'admin_role' => 'super_admin',
+                'password' => 'PartnerThreePass123!',
+                'password_confirmation' => 'PartnerThreePass123!',
+            ])
+            ->call('create')
+            ->assertHasNoFormErrors();
+
+        $superAdmin3 = User::where('email', 'partner3@invoicego.pk')->firstOrFail();
+        $this->assertTrue($superAdmin3->isSuperAdmin());
+
+        // Super Admin 1 CAN view Staff tab & see Partner Two, and CAN edit own profile
+        $this->get('/admin/users?activeTab=staff')
+            ->assertStatus(200)
+            ->assertSee('Partner Two')
+            ->assertSee('Super Admin (Protected)');
+        $this->get("/admin/users/{$superAdmin1->id}/edit")->assertStatus(200);
+
+        // Super Admin 1 CANNOT edit, delete, suspend, deactivate, or reset password of Super Admin 2
+        $this->assertFalse($superAdmin2->canBeEditedBy($superAdmin1));
+        $this->assertFalse($superAdmin2->canBeRestrictedOrDeletedBy($superAdmin1));
+        $this->assertFalse($superAdmin1->canBeRestrictedOrDeletedBy($superAdmin1));
+        $this->get("/admin/users/{$superAdmin2->id}/edit")->assertStatus(403);
+
+        // Non-super-admin manager cannot view/edit/delete Super Admin or escalate role on CreateUser
+        $regularAdmin = User::factory()->create([
+            'is_super_admin' => false,
+            'admin_role' => 'admin',
+            'status' => 'active',
+        ]);
+        $this->actingAs($regularAdmin);
+        $this->assertFalse($superAdmin2->canBeEditedBy($regularAdmin));
+        $this->assertFalse($superAdmin2->canBeRestrictedOrDeletedBy($regularAdmin));
+
+        \Livewire\Livewire::test(\App\Filament\Resources\UserResource\Pages\CreateUser::class)
+            ->fillForm([
+                'business_name' => 'Escalation Test Co',
+                'business_type' => 'Company',
+                'business_ntn' => '5544332',
+                'business_city' => 'Lahore',
+                'business_province' => 'Punjab',
+                'business_address' => 'Lahore',
+                'name' => 'Attempted Escalation',
+                'email' => 'escalated@example.com',
+                'phone' => '03007778899',
+                'status' => 'active',
+                'admin_role' => 'super_admin',
+                'password' => 'StrongPass123!',
+                'password_confirmation' => 'StrongPass123!',
+            ])
+            ->call('create')
+            ->assertHasNoFormErrors();
+
+        $escalated = User::where('email', 'escalated@example.com')->firstOrFail();
+        $this->assertFalse($escalated->isSuperAdmin());
+        $this->assertEquals('user', $escalated->effectiveAdminRole());
+
+        // Audit logs remain immutable from Admin Panel
+        $this->actingAs($superAdmin1);
+        $this->assertFalse(\App\Filament\Resources\ActivityLogResource::canCreate());
+        $this->assertFalse(\App\Filament\Resources\ActivityLogResource::canDeleteAny());
+    }
 }

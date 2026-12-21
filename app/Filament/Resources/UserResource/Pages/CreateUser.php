@@ -72,7 +72,11 @@ class CreateUser extends CreateRecord
         $fbrPosId = $data['fbr_pos_id'] ?? null;
         $fbrIntegrationStatus = $data['fbr_integration_status'] ?? 'Not Connected';
 
-        $adminRole = $data['admin_role'] ?? 'user';
+        $requestedRole = $data['admin_role'] ?? 'user';
+        $actor = auth()->user();
+        $adminRole = ($actor && $actor->isSuperAdmin() && in_array($requestedRole, ['user', 'support_staff', 'admin', 'super_admin'], true))
+            ? $requestedRole
+            : 'user';
         $accountStatus = $isDraft ? 'inactive' : ($data['status'] ?? 'active');
 
         $userData = [

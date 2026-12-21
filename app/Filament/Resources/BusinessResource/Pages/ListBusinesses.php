@@ -30,7 +30,7 @@ class ListBusinesses extends ListRecords
                 ->icon('heroicon-o-shield-check')
                 ->color('gray')
                 ->visible(fn () => auth()->user()?->isSuperAdmin() ?? false)
-                ->url(fn () => UserResource::getUrl('index', ['activeTab' => 'admin_staff'])),
+                ->url(fn () => UserResource::getUrl('index', ['activeTab' => 'staff'])),
 
             Actions\CreateAction::make()
                 ->label('Add Business & Owner')

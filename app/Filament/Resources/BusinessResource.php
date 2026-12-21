@@ -562,7 +562,7 @@ class BusinessResource extends Resource
                         ->label('Reset Owner Password')
                         ->icon('heroicon-o-key')
                         ->color('gray')
-                        ->visible(fn (Business $record) => $record->users()->exists() && (auth()->user()?->isAdminManager() ?? false))
+                        ->visible(fn (Business $record) => $record->users()->exists() && ($record->users()->first()?->canBeRestrictedOrDeletedBy(auth()->user()) ?? false))
                         ->form([
                             Forms\Components\TextInput::make('new_password')
                                 ->label('New Owner Password')
@@ -577,6 +577,10 @@ class BusinessResource extends Resource
                             $owner = $record->users()->first();
                             if (!$owner) {
                                 Notification::make()->title('No Owner Linked')->danger()->send();
+                                return;
+                            }
+                            if (!$owner->canBeRestrictedOrDeletedBy(auth()->user())) {
+                                Notification::make()->title('Action Blocked')->body('Protected Super Admin passwords cannot be reset from this panel.')->danger()->send();
                                 return;
                             }
                             $owner->update(['password' => \Illuminate\Support\Facades\Hash::make($data['new_password'])]);

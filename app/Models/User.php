@@ -137,6 +137,40 @@ class User extends Authenticatable implements FilamentUser
         return $this->effectiveAdminRole() === 'support_staff';
     }
 
+    /**
+     * Whether $actor may open/edit this user record in the admin panel.
+     * Protected Super Admin accounts can only be edited by the owner themselves (never by peers or lower admins).
+     */
+    public function canBeEditedBy(?self $actor): bool
+    {
+        if (!$actor || !$actor->isAdminManager()) {
+            return false;
+        }
+
+        if ($this->isSuperAdmin()) {
+            return $actor->isSuperAdmin() && $actor->id === $this->id;
+        }
+
+        if ($this->isAdminManager() || $this->isSupportStaff()) {
+            return $actor->isSuperAdmin();
+        }
+
+        return true;
+    }
+
+    /**
+     * Whether $actor may delete, suspend, deactivate, or reset password of this user via the Admin Panel.
+     * Every Super Admin account is permanently locked against deletion, suspension, deactivation, or peer password resets.
+     */
+    public function canBeRestrictedOrDeletedBy(?self $actor): bool
+    {
+        if ($this->isSuperAdmin()) {
+            return false;
+        }
+
+        return $this->canBeEditedBy($actor);
+    }
+
     public function canAccessPanel(Panel $panel): bool
     {
         if ($this->status !== 'active') {
