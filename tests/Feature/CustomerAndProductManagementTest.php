@@ -40,6 +40,8 @@ class CustomerAndProductManagementTest extends TestCase
         $indexResponse->assertSeeText('0 registered · 0 unregistered buyers');
         $indexResponse->assertSee('No customers yet');
         $indexResponse->assertSee('Add buyers once and reuse them on invoices.');
+        $indexResponse->assertDontSee('Unregistered (4% Further Tax)');
+        $indexResponse->assertDontSee('Registered (FBR ATL Active)');
 
         // 2. Create customer via POST (Matching Screenshot 3 fields)
         $customerData = [
@@ -110,6 +112,11 @@ class CustomerAndProductManagementTest extends TestCase
         $indexResponse->assertSee('Saved products autofill invoice items.');
         $indexResponse->assertSee('No products yet');
         $indexResponse->assertSee('Add products with their HS code, UOM and sale type to speed up invoicing.');
+        $indexResponse->assertSee('Tax rate');
+        $indexResponse->assertDontSee('Default tax rate');
+        $indexResponse->assertSee('Exempt');
+        $indexResponse->assertSee('18.00%');
+        $indexResponse->assertDontSee('18% (Standard GST)');
 
         // 2. Create product via POST (Matching Screenshot 1 fields)
         $productData = [
@@ -148,6 +155,16 @@ class CustomerAndProductManagementTest extends TestCase
         $product->refresh();
         $this->assertEquals(245000.00, $product->unit_price);
         $this->assertEquals('Dell Latitude 5530 Business Laptop (Upgraded)', $product->description);
+
+        // 3b. Verify FBR special tax rate option like 'Exempt' saves cleanly
+        $exemptData = $updateData;
+        $exemptData['default_tax_rate'] = 'Exempt';
+        $this->put(route('tenant.products.update', $product->id), $exemptData)
+            ->assertRedirect(route('tenant.products.index'));
+        $product->refresh();
+        $this->assertEquals('Exempt', $product->tax_rate_label);
+        $this->assertEquals(0.00, (float) $product->default_tax_rate);
+        $this->assertEquals('Exempt', $product->displayTaxRate());
 
         // 4. Verify index now lists the product
         $indexAfterResponse = $this->get(route('tenant.products.index'));

@@ -10,6 +10,7 @@ use App\Models\User;
 use Filament\Actions;
 use Filament\Infolists;
 use Filament\Infolists\Infolist;
+use Filament\Notifications\Notification;
 use Filament\Resources\Pages\ViewRecord;
 
 class ViewUser extends ViewRecord
@@ -19,6 +20,35 @@ class ViewUser extends ViewRecord
     protected function getHeaderActions(): array
     {
         return [
+            Actions\Action::make('impersonate_user_business')
+                ->label('Login as Business')
+                ->icon('heroicon-o-arrow-right-on-rectangle')
+                ->color('primary')
+                ->visible(fn () => $this->record instanceof User && (auth()->user()?->canImpersonateBusinesses() ?? false) && !$this->record->isSuperAdmin() && $this->record->businesses()->exists())
+                ->requiresConfirmation()
+                ->modalHeading('Open Business Portal (Support Mode)')
+                ->modalDescription(fn () => "Enter the tenant portal as {$this->record->name} ({$this->record->email}) without altering their password. This action is audited.")
+                ->action(function () {
+                    $admin = auth()->user();
+                    if (!$admin || !$admin->canImpersonateBusinesses() || !($this->record instanceof User)) {
+                        Notification::make()->title('Unauthorized')->danger()->send();
+                        return null;
+                    }
+
+                    $business = $this->record->businesses()->first();
+                    if (!$business) {
+                        Notification::make()->title('No Business Linked')->danger()->send();
+                        return null;
+                    }
+
+                    $started = app(\App\Services\ImpersonationService::class)->start($admin, $business, $this->record);
+                    if (!$started) {
+                        Notification::make()->title('Cannot Open Portal')->danger()->send();
+                        return null;
+                    }
+
+                    return redirect()->route('tenant.dashboard');
+                }),
             Actions\Action::make('view_invoices')
                 ->label('View Invoices')
                 ->icon('heroicon-o-document-text')

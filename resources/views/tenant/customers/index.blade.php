@@ -590,8 +590,8 @@
                         <div class="col-md-6">
                             <label for="cust_reg" class="form-label fw-semibold small">Registration <span class="text-danger">*</span></label>
                             <select class="form-select" id="cust_reg" name="registration_type" required>
-                                <option value="unregistered" {{ old('registration_type', 'unregistered') === 'unregistered' ? 'selected' : '' }}>Unregistered (4% Further Tax)</option>
-                                <option value="registered" {{ old('registration_type') === 'registered' ? 'selected' : '' }}>Registered (FBR ATL Active)</option>
+                                <option value="unregistered" {{ old('registration_type', 'unregistered') === 'unregistered' ? 'selected' : '' }}>Unregistered</option>
+                                <option value="registered" {{ old('registration_type') === 'registered' ? 'selected' : '' }}>Registered</option>
                             </select>
                         </div>
                     </div>

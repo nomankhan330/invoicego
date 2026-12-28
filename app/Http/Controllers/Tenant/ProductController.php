@@ -80,8 +80,37 @@ class ProductController extends Controller
         $uomList = \App\Constants\FbrLookups::UOM_LIST;
         $saleTypes = array_combine(\App\Constants\FbrLookups::SALE_TYPES, \App\Constants\FbrLookups::SALE_TYPES);
         $sroList = array_merge(['' => 'None / Not Applicable'], array_combine(\App\Constants\FbrLookups::SRO_LIST, \App\Constants\FbrLookups::SRO_LIST));
+        $taxRates = \App\Constants\FbrLookups::TAX_RATES;
 
-        return view('tenant.products.index', compact('business', 'products', 'stats', 'hsCodes', 'uomList', 'saleTypes', 'sroList'));
+        return view('tenant.products.index', compact('business', 'products', 'stats', 'hsCodes', 'uomList', 'saleTypes', 'sroList', 'taxRates'));
+    }
+
+    /**
+     * Parse both numeric tax rates (e.g. 18.00, '18.00%') and FBR special tariff strings ('Exempt', 'DTRE', 'Rs.200').
+     *
+     * @return array{rate: float, label: string}
+     */
+    protected function parseTaxRateInput(mixed $rawInput): array
+    {
+        $raw = trim((string) ($rawInput ?? ''));
+        if ($raw === '') {
+            return ['rate' => 18.00, 'label' => '18.00%'];
+        }
+
+        if (preg_match('/^([0-9]+(?:\.[0-9]+)?)\s*%?$/', $raw, $m)) {
+            $num = round(min(100.0, max(0.0, (float) $m[1])), 2);
+            $label = str_ends_with($raw, '%') && in_array($raw, \App\Constants\FbrLookups::TAX_RATES, true)
+                ? $raw
+                : number_format($num, 2) . '%';
+
+            return ['rate' => $num, 'label' => $label];
+        }
+
+        if (preg_match('/^([0-9]+(?:\.[0-9]+)?)\s*%/', $raw, $m)) {
+            return ['rate' => round((float) $m[1], 2), 'label' => $raw];
+        }
+
+        return ['rate' => 0.00, 'label' => $raw];
     }
 
     public function create()
@@ -100,15 +129,16 @@ class ProductController extends Controller
             'hs_code' => ['required', 'string', 'max:20'],
             'uom' => ['required', 'string', 'max:30'],
             'sale_type' => ['required', 'string', 'max:100'],
-            'default_tax_rate' => ['nullable', 'numeric', 'min:0', 'max:100'],
+            'default_tax_rate' => ['nullable', 'max:80'],
             'sro_schedule_no' => ['nullable', 'string', 'max:100'],
             'sro_item_serial' => ['nullable', 'string', 'max:100'],
             'retail_price' => ['nullable', 'numeric', 'min:0'],
         ]);
 
         $hsCodeRecord = HsCode::where('pct_code', $validated['hs_code'])->first();
+        $parsedTax = $this->parseTaxRateInput($validated['default_tax_rate'] ?? null);
 
-        $product = $business->products()->create([
+        $createData = [
             'sku' => $validated['sku'],
             'name' => $validated['description'], // keep description as canonical item name
             'description' => $validated['description'],
@@ -117,12 +147,17 @@ class ProductController extends Controller
             'uom' => $validated['uom'],
             'sale_type' => $validated['sale_type'],
             'unit_price' => $validated['unit_price'],
-            'default_tax_rate' => $validated['default_tax_rate'] ?? 18.00,
+            'default_tax_rate' => $parsedTax['rate'],
             'sro_schedule_no' => $validated['sro_schedule_no'] ?? null,
             'sro_item_serial' => $validated['sro_item_serial'] ?? null,
             'retail_price' => $validated['retail_price'] ?? null,
             'is_active' => true,
-        ]);
+        ];
+        if (\Illuminate\Support\Facades\Schema::hasColumn('products', 'tax_rate_label')) {
+            $createData['tax_rate_label'] = $parsedTax['label'];
+        }
+
+        $product = $business->products()->create($createData);
 
         ActivityLog::record('product_created', "Created product {$product->sku} ({$product->name}).", [
             'sku' => $product->sku,
@@ -146,15 +181,16 @@ class ProductController extends Controller
             'hs_code' => ['required', 'string', 'max:20'],
             'uom' => ['required', 'string', 'max:30'],
             'sale_type' => ['required', 'string', 'max:100'],
-            'default_tax_rate' => ['nullable', 'numeric', 'min:0', 'max:100'],
+            'default_tax_rate' => ['nullable', 'max:80'],
             'sro_schedule_no' => ['nullable', 'string', 'max:100'],
             'sro_item_serial' => ['nullable', 'string', 'max:100'],
             'retail_price' => ['nullable', 'numeric', 'min:0'],
         ]);
 
         $hsCodeRecord = HsCode::where('pct_code', $validated['hs_code'])->first();
+        $parsedTax = $this->parseTaxRateInput($validated['default_tax_rate'] ?? null);
 
-        $product->update([
+        $updateData = [
             'sku' => $validated['sku'],
             'name' => $validated['description'],
             'description' => $validated['description'],
@@ -163,11 +199,16 @@ class ProductController extends Controller
             'uom' => $validated['uom'],
             'sale_type' => $validated['sale_type'],
             'unit_price' => $validated['unit_price'],
-            'default_tax_rate' => $validated['default_tax_rate'] ?? 18.00,
+            'default_tax_rate' => $parsedTax['rate'],
             'sro_schedule_no' => $validated['sro_schedule_no'] ?? null,
             'sro_item_serial' => $validated['sro_item_serial'] ?? null,
             'retail_price' => $validated['retail_price'] ?? null,
-        ]);
+        ];
+        if (\Illuminate\Support\Facades\Schema::hasColumn('products', 'tax_rate_label')) {
+            $updateData['tax_rate_label'] = $parsedTax['label'];
+        }
+
+        $product->update($updateData);
 
         ActivityLog::record('product_updated', "Updated product {$product->sku}.", [
             'sku' => $product->sku,

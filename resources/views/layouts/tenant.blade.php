@@ -188,6 +188,9 @@
             </div>
         </header>
 
+        <!-- Support Impersonation Banner -->
+        @include('partials.impersonation-banner')
+
         <!-- Flash Messages -->
         @if (session('success'))
             <div class="alert alert-success fade show small mb-3 py-2 px-3 d-flex align-items-center justify-content-between gap-3" role="alert" style="border-radius: 10px;">

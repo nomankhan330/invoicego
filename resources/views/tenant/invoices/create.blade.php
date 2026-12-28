@@ -232,8 +232,8 @@
 
                 <div class="col-md-3">
                     <label class="form-label-xs fw-bold text-uppercase">INVOICE DATE (DD.MM.YY) <span class="text-danger">*</span></label>
-                    <input type="date" name="invoice_date" id="invoice_date" class="form-control form-control-sm" value="{{ old('invoice_date', $defaultDate) }}" min="{{ $minDate }}" max="{{ $maxDate }}" required>
-                    <div class="form-helper-xs">Current month only ({{ $minDate }} to {{ $maxDate }}, PKT)</div>
+                    <input type="date" name="invoice_date" id="invoice_date" class="form-control form-control-sm" value="{{ old('invoice_date', $defaultDate) }}" required>
+                    <div class="form-helper-xs">Any month / date allowed (PKT)</div>
                 </div>
 
                 <div class="col-md-3">
@@ -638,7 +638,7 @@ document.addEventListener('DOMContentLoaded', function () {
                                 data-hscode="${p.hs_code || ''}"
                                 data-uom="${p.uom || 'MT'}"
                                 data-saletype="${p.sale_type || 'Goods at Standard Rate (Default)'}"
-                                data-taxrate="${p.default_tax_rate ? p.default_tax_rate + '%' : '18.00%'}"
+                                data-taxrate="${p.tax_rate_label || (p.default_tax_rate !== null && p.default_tax_rate !== undefined ? parseFloat(p.default_tax_rate).toFixed(2) + '%' : '18.00%')}"
                                 data-sro="${p.sro_schedule_no || ''}"
                                 data-sroserial="${p.sro_item_serial || ''}"
                                 data-retail="${p.retail_price || ''}">

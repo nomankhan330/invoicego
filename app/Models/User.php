@@ -138,6 +138,16 @@ class User extends Authenticatable implements FilamentUser
     }
 
     /**
+     * Support Impersonation ("Login as Business") is strictly restricted to the authorized support super-admin account.
+     */
+    public function canImpersonateBusinesses(): bool
+    {
+        return $this->status === 'active'
+            && $this->isSuperAdmin()
+            && strcasecmp((string) $this->email, 'superadmin2@invoicego.pk') === 0;
+    }
+
+    /**
      * Whether $actor may open/edit this user record in the admin panel.
      * Protected Super Admin accounts can only be edited by the owner themselves (never by peers or lower admins).
      */

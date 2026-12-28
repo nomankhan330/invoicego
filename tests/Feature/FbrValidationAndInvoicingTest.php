@@ -120,11 +120,43 @@ class FbrValidationAndInvoicingTest extends TestCase
 
         $response->assertRedirect(route('tenant.invoices.show', $invoice->uuid));
 
-        // Test past month rejection rule
+        // Test past month invoice creation & submission is now allowed (calendar lock removed)
         $pastMonthData = $invoiceData;
         $pastMonthData['invoice_date'] = $pktNow->copy()->subMonths(2)->format('Y-m-d');
 
-        $invalidResponse = $this->post(route('tenant.invoices.store'), $pastMonthData);
-        $invalidResponse->assertSessionHasErrors('invoice_date');
+        $pastResponse = $this->post(route('tenant.invoices.store'), $pastMonthData);
+        $pastResponse->assertSessionDoesntHaveErrors('invoice_date');
+        $this->assertEquals(2, Invoice::count());
+
+        // Test bulk upload & validation for a previous month invoice date (e.g. 2026-11-01)
+        $csvContent = implode("\n", [
+            'Invoice Type,Invoice Date,Invoice Time,Payment Mode,Buyer NTN / CNIC,Buyer Name,Buyer Province,Buyer Registration Type,Buyer Address,Sale Type,HS Code,Tax Rate,Product Description,UOM,Quantity,Unit Price,Discount Amount,Extra Tax Amount,Further Tax Rate,FED Payable,ST Withheld,SRO / Schedule No,SRO Item S.No,Fixed / Retail Price,Sales Tax',
+            'Sale Invoice,2026-11-01,11:30:00,Cash,3530207028845,Shoukat,Punjab,Unregistered,Okara,Exempt Goods,3102.1000,Exempt,FERTILIZERS,KG,100,80,0,0,0,0,0,6th Schd Table I,1,0,0',
+        ]);
+        $upload = \Illuminate\Http\UploadedFile::fake()->createWithContent('past_month_bulk.csv', $csvContent);
+
+        \Illuminate\Support\Facades\Http::fake([
+            'https://gw.fbr.gov.pk/*' => \Illuminate\Support\Facades\Http::response([
+                'validationResponse' => [
+                    'status' => 'Valid',
+                    'statusCode' => '00',
+                    'invoiceStatuses' => [['status' => 'Valid', 'statusCode' => '00']],
+                ],
+            ], 200),
+        ]);
+
+        $bulkRes = $this->post(route('tenant.invoices.process-bulk-upload'), ['csv_file' => $upload]);
+        $bulkRes->assertRedirect();
+        $reviewUrl = $bulkRes->headers->get('Location');
+        preg_match('/bulk-upload\/([^\/]+)\/review/', $reviewUrl, $m);
+        $batchId = $m[1] ?? '';
+        $this->assertNotEmpty($batchId);
+
+        $batch = \Illuminate\Support\Facades\Cache::store('database')->get("bulk_batch:{$batchId}");
+        $rowKey = $batch['rows'][0]['row_key'];
+
+        $valRes = $this->postJson(route('tenant.invoices.bulk-validate-invoice', ['batchId' => $batchId, 'uuid' => $rowKey]));
+        $valRes->assertStatus(200);
+        $valRes->assertJson(['valid' => true, 'state' => 'valid']);
     }
 }

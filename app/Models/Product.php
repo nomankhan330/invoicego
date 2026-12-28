@@ -23,6 +23,7 @@ class Product extends Model
         'sale_type',
         'unit_price',
         'default_tax_rate',
+        'tax_rate_label',
         'sro_schedule_no',
         'sro_item_serial',
         'retail_price',
@@ -35,6 +36,15 @@ class Product extends Model
         'retail_price' => 'decimal:2',
         'is_active' => 'boolean',
     ];
+
+    public function displayTaxRate(): string
+    {
+        if (!empty($this->tax_rate_label)) {
+            return (string) $this->tax_rate_label;
+        }
+
+        return number_format((float) ($this->default_tax_rate ?? 18.00), 2) . '%';
+    }
 
     public function hsCode(): BelongsTo
     {

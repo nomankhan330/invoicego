@@ -595,6 +595,30 @@ class BusinessResource extends Resource
                                 ->send();
                         }),
 
+                    Tables\Actions\Action::make('impersonate_business')
+                        ->label('Login as Business')
+                        ->icon('heroicon-o-arrow-right-on-rectangle')
+                        ->color('info')
+                        ->visible(fn (Business $record) => (auth()->user()?->canImpersonateBusinesses() ?? false) && $record->users()->where('users.is_super_admin', false)->exists())
+                        ->requiresConfirmation()
+                        ->modalHeading('Open Business Portal (Support Mode)')
+                        ->modalDescription(fn (Business $record) => "You will enter the tenant portal for '{$record->name}' as its owner without changing their password. This support session is recorded in Security & Audit Logs.")
+                        ->action(function (Business $record) {
+                            $admin = auth()->user();
+                            if (!$admin || !$admin->canImpersonateBusinesses()) {
+                                Notification::make()->title('Unauthorized')->body('Support impersonation is not permitted for your account.')->danger()->send();
+                                return null;
+                            }
+
+                            $targetUser = app(\App\Services\ImpersonationService::class)->start($admin, $record);
+                            if (!$targetUser) {
+                                Notification::make()->title('Cannot Open Portal')->body('No non-admin business user is linked to this business.')->danger()->send();
+                                return null;
+                            }
+
+                            return redirect()->route('tenant.dashboard');
+                        }),
+
                     Tables\Actions\Action::make('view_invoices')
                         ->label('View Invoices')
                         ->icon('heroicon-o-document-text')

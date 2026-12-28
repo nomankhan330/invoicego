@@ -91,7 +91,8 @@ class EnhancedCreateInvoiceTest extends TestCase
         $response->assertSee('Sale Invoice');
         $response->assertSee('Debit Note');
         $response->assertSee('Credit Note');
-        $response->assertSee('Current month only');
+        $response->assertSee('Any month / date allowed (PKT)');
+        $response->assertDontSee('Current month only');
         $response->assertSee('Shown on the invoice; not sent to FBR');
         $response->assertSee('How the buyer pays; not sent to FBR');
         $response->assertSee('Only for debit notes');
@@ -177,9 +178,17 @@ class EnhancedCreateInvoiceTest extends TestCase
         $response->assertStatus(200);
         $response->assertJson(['valid' => true]);
 
-        // Invalid date payload test
+        // Previous/other month date payload test (calendar lock removed — any valid date allowed)
+        $otherMonthPayload = $validPayload;
+        $otherMonthPayload['invoice_date'] = $pktNow->copy()->subMonths(2)->format('Y-m-d');
+
+        $responseOtherMonth = $this->postJson(route('tenant.invoices.validate-draft'), $otherMonthPayload);
+        $responseOtherMonth->assertStatus(200);
+        $responseOtherMonth->assertJson(['valid' => true]);
+
+        // Missing registered buyer NTN should fail validation cleanly
         $invalidPayload = $validPayload;
-        $invalidPayload['invoice_date'] = $pktNow->copy()->subMonths(2)->format('Y-m-d');
+        $invalidPayload['buyer_ntn_cnic'] = '';
 
         $responseInvalid = $this->postJson(route('tenant.invoices.validate-draft'), $invalidPayload);
         $responseInvalid->assertStatus(422);

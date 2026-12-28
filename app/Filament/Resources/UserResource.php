@@ -673,6 +673,36 @@ class UserResource extends Resource
                             Notification::make()->title('Subscription Updated')->body("Plan changed to {$plan?->name} for {$business->name}.")->success()->send();
                         }),
 
+                    Tables\Actions\Action::make('impersonate_user_business')
+                        ->label('Login as Business')
+                        ->icon('heroicon-o-arrow-right-on-rectangle')
+                        ->color('info')
+                        ->visible(fn (User $record) => (auth()->user()?->canImpersonateBusinesses() ?? false) && !$record->isSuperAdmin() && $record->businesses()->exists())
+                        ->requiresConfirmation()
+                        ->modalHeading('Open Business Portal (Support Mode)')
+                        ->modalDescription(fn (User $record) => "Enter the tenant portal as {$record->name} ({$record->email}) without altering their password. This action is audited.")
+                        ->action(function (User $record) {
+                            $admin = auth()->user();
+                            if (!$admin || !$admin->canImpersonateBusinesses()) {
+                                Notification::make()->title('Unauthorized')->danger()->send();
+                                return null;
+                            }
+
+                            $business = $record->businesses()->first();
+                            if (!$business) {
+                                Notification::make()->title('No Business Linked')->danger()->send();
+                                return null;
+                            }
+
+                            $started = app(\App\Services\ImpersonationService::class)->start($admin, $business, $record);
+                            if (!$started) {
+                                Notification::make()->title('Cannot Open Portal')->danger()->send();
+                                return null;
+                            }
+
+                            return redirect()->route('tenant.dashboard');
+                        }),
+
                     Tables\Actions\Action::make('view_invoices')
                         ->label('View Invoices')
                         ->icon('heroicon-o-document-text')

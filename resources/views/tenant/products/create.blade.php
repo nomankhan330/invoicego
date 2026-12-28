@@ -59,8 +59,12 @@
                         <input type="number" step="0.01" min="0" class="form-control" id="unit_price" name="unit_price" value="{{ old('unit_price', '0.00') }}" required>
                     </div>
                     <div class="col-md-4">
-                        <label for="default_tax_rate" class="form-label">Default Tax Rate % <span class="text-danger">*</span></label>
-                        <input type="number" step="0.01" min="0" max="100" class="form-control" id="default_tax_rate" name="default_tax_rate" value="{{ old('default_tax_rate', '18.00') }}" required>
+                        <label for="default_tax_rate" class="form-label">Tax rate <span class="text-danger">*</span></label>
+                        <select class="form-select" id="default_tax_rate" name="default_tax_rate" required>
+                            @foreach (\App\Constants\FbrLookups::TAX_RATES as $tr)
+                                <option value="{{ $tr }}" {{ old('default_tax_rate', '18.00%') === $tr ? 'selected' : '' }}>{{ $tr }}</option>
+                            @endforeach
+                        </select>
                     </div>
                 </div>
 

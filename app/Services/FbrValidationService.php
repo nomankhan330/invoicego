@@ -196,12 +196,9 @@ class FbrValidationService implements FbrValidationServiceInterface
     {
         $errors = [];
 
-        // 1. Current month check in Pakistan Standard Time
-        if (!$this->isCurrentMonthInPakistan($invoice->invoice_date)) {
-            $pktNow = Carbon::now('Asia/Karachi');
-            $startOfMonth = $pktNow->copy()->startOfMonth()->format('d M Y');
-            $endOfMonth = $pktNow->copy()->endOfMonth()->format('d M Y');
-            $errors[] = "Invoices can only be dated and submitted for the current calendar month in Pakistan Standard Time ({$startOfMonth} – {$endOfMonth}).";
+        // 1. Date presence check (invoices from any month/year are permitted)
+        if (empty($invoice->invoice_date)) {
+            $errors[] = 'Invoice date is required.';
         }
 
         // 2. Buyer validation

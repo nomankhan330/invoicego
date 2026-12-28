@@ -31,8 +31,8 @@
                     <div class="col-md-6">
                         <label for="registration_type" class="form-label">FBR Registration Type <span class="text-danger">*</span></label>
                         <select class="form-select" id="registration_type" name="registration_type" required>
-                            <option value="registered" {{ old('registration_type') === 'registered' ? 'selected' : '' }}>Registered (Sales Tax Payer)</option>
-                            <option value="unregistered" {{ old('registration_type', 'unregistered') === 'unregistered' ? 'selected' : '' }}>Unregistered Person (Subject to 4% Further Tax)</option>
+                            <option value="registered" {{ old('registration_type') === 'registered' ? 'selected' : '' }}>Registered</option>
+                            <option value="unregistered" {{ old('registration_type', 'unregistered') === 'unregistered' ? 'selected' : '' }}>Unregistered</option>
                         </select>
                     </div>
                 </div>

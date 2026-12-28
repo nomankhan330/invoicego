@@ -42,8 +42,8 @@ class TenantContextMiddleware
             ]);
         }
 
-        // Allow access to status holding routes
-        if ($request->routeIs('tenant.pending', 'tenant.rejected', 'tenant.suspended', 'switch.business', 'logout')) {
+        // Allow access to status holding routes and support impersonation return
+        if ($request->routeIs('tenant.pending', 'tenant.rejected', 'tenant.suspended', 'switch.business', 'logout', 'impersonate.leave')) {
             return $next($request);
         }
 

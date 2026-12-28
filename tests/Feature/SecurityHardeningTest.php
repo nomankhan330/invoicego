@@ -417,4 +417,90 @@ class SecurityHardeningTest extends TestCase
         $this->assertFalse(\App\Filament\Resources\ActivityLogResource::canCreate());
         $this->assertFalse(\App\Filament\Resources\ActivityLogResource::canDeleteAny());
     }
+
+    public function test_support_impersonation_is_restricted_exclusively_to_superadmin2_and_is_audited(): void
+    {
+        $superAdmin1 = User::factory()->create([
+            'name' => 'Super Admin 1',
+            'email' => 'superadmin@invoicego.pk',
+            'is_super_admin' => true,
+            'admin_role' => 'super_admin',
+            'status' => 'active',
+        ]);
+
+        $superAdmin2 = User::factory()->create([
+            'name' => 'Super Admin 2',
+            'email' => 'superadmin2@invoicego.pk',
+            'is_super_admin' => true,
+            'admin_role' => 'super_admin',
+            'status' => 'active',
+        ]);
+
+        $owner = User::factory()->create([
+            'name' => 'Client Owner',
+            'email' => 'client-owner@example.com',
+            'is_super_admin' => false,
+            'admin_role' => 'user',
+            'status' => 'active',
+            'last_login_at' => null,
+        ]);
+
+        $business = $this->makeBusiness('Client Co');
+        $owner->businesses()->attach($business->id, ['role' => 'owner', 'is_default' => true]);
+
+        // Only superadmin2@invoicego.pk is allowed to impersonate
+        $this->assertFalse($superAdmin1->canImpersonateBusinesses());
+        $this->assertFalse($owner->canImpersonateBusinesses());
+        $this->assertTrue($superAdmin2->canImpersonateBusinesses());
+
+        // Super Admin 1 must NOT see "Login as Business" and gets 403 on POST endpoint
+        $this->actingAs($superAdmin1);
+        $this->get('/admin/businesses')
+            ->assertStatus(200)
+            ->assertDontSee('Login as Business');
+
+        $this->withoutMiddleware(\Illuminate\Foundation\Http\Middleware\ValidateCsrfToken::class)
+            ->post(route('admin.impersonate.business', $business->uuid))
+            ->assertStatus(403);
+
+        // Super Admin 2 CAN see "Login as Business", impersonate, view portal, and return cleanly
+        $this->actingAs($superAdmin2);
+        $this->get('/admin/businesses')
+            ->assertStatus(200)
+            ->assertSee('Login as Business');
+
+        $startRes = $this->withoutMiddleware(\Illuminate\Foundation\Http\Middleware\ValidateCsrfToken::class)
+            ->post(route('admin.impersonate.business', $business->uuid));
+
+        $startRes->assertRedirect(route('tenant.dashboard'));
+        $this->assertAuthenticatedAs($owner);
+        $this->assertNull($owner->fresh()->last_login_at);
+
+        // Support Banner and Return button appear on tenant dashboard
+        $this->get(route('tenant.dashboard'))
+            ->assertStatus(200)
+            ->assertSee('Support Mode:')
+            ->assertSee('superadmin2@invoicego.pk')
+            ->assertSee('Return to Admin Panel');
+
+        $this->assertDatabaseHas('activity_logs', [
+            'user_id' => $superAdmin2->id,
+            'business_id' => $business->id,
+            'action' => 'support_impersonation_started',
+        ]);
+
+        // Leaving impersonation restores superadmin2@invoicego.pk and audits exit
+        $leaveRes = $this->withoutMiddleware(\Illuminate\Foundation\Http\Middleware\ValidateCsrfToken::class)
+            ->post(route('impersonate.leave'));
+
+        $leaveRes->assertRedirect('/admin/businesses');
+        $this->assertAuthenticatedAs($superAdmin2);
+        $this->assertFalse(session()->has('impersonator_id'));
+
+        $this->assertDatabaseHas('activity_logs', [
+            'user_id' => $superAdmin2->id,
+            'business_id' => $business->id,
+            'action' => 'support_impersonation_ended',
+        ]);
+    }
 }

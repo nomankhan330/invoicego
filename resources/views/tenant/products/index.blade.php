@@ -480,7 +480,7 @@
                             </td>
                             <td class="text-center">
                                 <span class="prod-tax-pill {{ (float) $p->default_tax_rate == 0.0 ? 'zero-tax' : '' }}">
-                                    {{ number_format($p->default_tax_rate, 1) }}%
+                                    {{ $p->displayTaxRate() }}
                                 </span>
                             </td>
                             <td class="text-end pe-4">
@@ -493,7 +493,7 @@
                                         data-hs="{{ $hsCodeVal }}"
                                         data-uom="{{ $p->uom }}"
                                         data-saletype="{{ $p->sale_type }}"
-                                        data-tax="{{ $p->default_tax_rate }}"
+                                        data-tax="{{ $p->displayTaxRate() }}"
                                         data-sro="{{ $p->sro_schedule_no }}"
                                         data-serial="{{ $p->sro_item_serial }}"
                                         data-retail="{{ $p->retail_price }}"
@@ -508,7 +508,7 @@
                                         data-hs="{{ $p->hs_code ?? $p->hsCode?->pct_code }}"
                                         data-uom="{{ $p->uom }}"
                                         data-saletype="{{ $p->sale_type }}"
-                                        data-tax="{{ $p->default_tax_rate }}"
+                                        data-tax="{{ $p->displayTaxRate() }}"
                                         data-sro="{{ $p->sro_schedule_no }}"
                                         data-serial="{{ $p->sro_item_serial }}"
                                         data-retail="{{ $p->retail_price }}"
@@ -619,16 +619,11 @@
                             </select>
                         </div>
                         <div class="col-md-6">
-                            <label for="prod_tax" class="form-label fw-semibold small">Default tax rate</label>
+                            <label for="prod_tax" class="form-label fw-semibold small">Tax rate</label>
                             <select class="form-select" id="prod_tax" name="default_tax_rate">
-                                <option value="18.00" selected>18% (Standard GST)</option>
-                                <option value="0.00">0% (Zero-rated / Export)</option>
-                                <option value="1.00">1% (Reduced Rate)</option>
-                                <option value="2.00">2% (Reduced Rate)</option>
-                                <option value="5.00">5% (Reduced Rate)</option>
-                                <option value="10.00">10% (Reduced Rate)</option>
-                                <option value="15.00">15% (Services ICT)</option>
-                                <option value="16.00">16% (Services Provincial)</option>
+                                @foreach ($taxRates as $tr)
+                                    <option value="{{ $tr }}" {{ old('default_tax_rate', '18.00%') === $tr ? 'selected' : '' }}>{{ $tr }}</option>
+                                @endforeach
                             </select>
                         </div>
                     </div>
@@ -736,16 +731,11 @@
                             </select>
                         </div>
                         <div class="col-md-6">
-                            <label class="form-label fw-semibold small">Default tax rate</label>
+                            <label class="form-label fw-semibold small">Tax rate</label>
                             <select class="form-select" id="edit_prod_tax" name="default_tax_rate">
-                                <option value="18.00">18% (Standard GST)</option>
-                                <option value="0.00">0% (Zero-rated / Export)</option>
-                                <option value="1.00">1% (Reduced Rate)</option>
-                                <option value="2.00">2% (Reduced Rate)</option>
-                                <option value="5.00">5% (Reduced Rate)</option>
-                                <option value="10.00">10% (Reduced Rate)</option>
-                                <option value="15.00">15% (Services ICT)</option>
-                                <option value="16.00">16% (Services Provincial)</option>
+                                @foreach ($taxRates as $tr)
+                                    <option value="{{ $tr }}">{{ $tr }}</option>
+                                @endforeach
                             </select>
                         </div>
                     </div>
@@ -812,7 +802,7 @@
                     </div>
                     <div class="col-6">
                         <div class="view-stat-chip">
-                            <div class="view-stat-chip-label">Default Tax Rate</div>
+                            <div class="view-stat-chip-label">Tax Rate</div>
                             <div class="view-stat-chip-val text-success" id="view_prod_tax"></div>
                         </div>
                     </div>
@@ -858,7 +848,7 @@ document.addEventListener('DOMContentLoaded', function () {
             document.getElementById('view_prod_uom').textContent = this.getAttribute('data-uom') || 'NOS';
             document.getElementById('view_prod_saletype').textContent = this.getAttribute('data-saletype') || 'Goods';
             document.getElementById('view_prod_price').textContent = 'Rs ' + parseFloat(this.getAttribute('data-price') || 0).toLocaleString(undefined, {minimumFractionDigits: 2});
-            document.getElementById('view_prod_tax').textContent = parseFloat(this.getAttribute('data-tax') || 18.00).toFixed(2) + '%';
+            document.getElementById('view_prod_tax').textContent = this.getAttribute('data-tax') || '18.00%';
             document.getElementById('view_prod_retail').textContent = this.getAttribute('data-retail') ? 'Rs ' + parseFloat(this.getAttribute('data-retail')).toLocaleString(undefined, {minimumFractionDigits: 2}) : '—';
             document.getElementById('view_prod_sro').textContent = this.getAttribute('data-sro') || '—';
             document.getElementById('view_prod_serial').textContent = this.getAttribute('data-serial') || '—';
@@ -881,8 +871,15 @@ document.addEventListener('DOMContentLoaded', function () {
             document.getElementById('edit_prod_desc').value = this.getAttribute('data-desc') || '';
             document.getElementById('edit_prod_hs').value = this.getAttribute('data-hs') || '';
             document.getElementById('edit_prod_uom').value = this.getAttribute('data-uom') || 'NOS';
-            document.getElementById('edit_prod_saletype').value = this.getAttribute('data-saletype') || 'Goods (Standard)';
-            document.getElementById('edit_prod_tax').value = parseFloat(this.getAttribute('data-tax') || 18.00).toFixed(2);
+            document.getElementById('edit_prod_saletype').value = this.getAttribute('data-saletype') || 'Goods at Standard Rate (Default)';
+            const taxSelect = document.getElementById('edit_prod_tax');
+            const rawTax = this.getAttribute('data-tax') || '18.00%';
+            if ([...taxSelect.options].some(o => o.value === rawTax)) {
+                taxSelect.value = rawTax;
+            } else {
+                const asPercent = !isNaN(parseFloat(rawTax)) ? parseFloat(rawTax).toFixed(2) + '%' : '18.00%';
+                taxSelect.value = [...taxSelect.options].some(o => o.value === asPercent) ? asPercent : '18.00%';
+            }
             document.getElementById('edit_prod_sro').value = this.getAttribute('data-sro') || '';
             document.getElementById('edit_prod_serial').value = this.getAttribute('data-serial') || '';
             document.getElementById('edit_prod_retail').value = this.getAttribute('data-retail') || '';

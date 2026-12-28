@@ -36,8 +36,8 @@ class AppServiceProvider extends ServiceProvider
 
         // Record login activity & last_login_at for Filament /admin/login (and any non-AuthController logins)
         \Illuminate\Support\Facades\Event::listen(\Illuminate\Auth\Events\Login::class, function (\Illuminate\Auth\Events\Login $event) {
-            if (request()->routeIs('login.post')) {
-                return; // AuthController::login() already logs this login
+            if (request()->routeIs('login.post') || app()->bound('impersonating_transition')) {
+                return; // AuthController::login() or ImpersonationService handles logging separately
             }
 
             $user = $event->user;

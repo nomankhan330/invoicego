@@ -1,5 +1,6 @@
 <?php
 
+use App\Http\Controllers\Admin\ImpersonationController;
 use App\Http\Controllers\Auth\AuthController;
 use App\Http\Controllers\Tenant\CustomerController;
 use App\Http\Controllers\Tenant\DashboardController;
@@ -67,13 +68,15 @@ Route::get('/forgot-password', function () {
     return back()->with('status', 'Password reset instructions have been sent to your registered email.');
 })->name('password.request');
 
-// Business Switcher & Holding Status Views (Authenticated Only)
+// Business Switcher, Holding Status & Authorized Support Impersonation (Authenticated Only)
 Route::middleware('auth')->group(function () {
     Route::post('/switch-business/{uuid}', [AuthController::class, 'switchBusiness'])->name('switch.business');
     Route::get('/pending-approval', [AuthController::class, 'pending'])->name('tenant.pending');
     Route::post('/pending-approval/approve', [AuthController::class, 'demoApprove'])->name('tenant.pending.approve');
     Route::get('/rejected', [AuthController::class, 'rejected'])->name('tenant.rejected');
     Route::get('/suspended', [AuthController::class, 'suspended'])->name('tenant.suspended');
+    Route::post('/admin/impersonate/business/{uuid}', [ImpersonationController::class, 'startForBusiness'])->name('admin.impersonate.business');
+    Route::post('/impersonate/leave', [ImpersonationController::class, 'leave'])->name('impersonate.leave');
 });
 
 // 4. Screen 4 & Tenant Business Portal (Strict Tenant Context Guard)

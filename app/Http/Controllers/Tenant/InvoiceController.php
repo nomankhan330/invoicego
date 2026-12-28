@@ -391,13 +391,6 @@ class InvoiceController extends Controller
             }
         }
 
-        // Enforce current month in Pakistan Standard Time for FBR submission / final invoices
-        if (!$isDraftAction && !$this->validator->isCurrentMonthInPakistan($validated['invoice_date'])) {
-            return back()->withInput()->withErrors([
-                'invoice_date' => 'FBR Business Rule: Invoices can only be dated for the current calendar month in Pakistan Standard Time.',
-            ]);
-        }
-
         // Always bind the invoice to the business's active effective environment (sandbox vs production)
         $validated['environment'] = $business->getEffectiveEnvironment();
 
@@ -490,10 +483,6 @@ class InvoiceController extends Controller
         ]);
 
         $errors = [];
-
-        if (!$this->validator->isCurrentMonthInPakistan($validated['invoice_date'])) {
-            $errors[] = 'FBR Business Rule: Invoice date must be in the current calendar month in Pakistan Standard Time.';
-        }
 
         $ntn = \App\Services\FbrValidationService::normalizeNtnCnic($validated['buyer_ntn_cnic'] ?? '');
 
@@ -822,12 +811,6 @@ class InvoiceController extends Controller
             } else {
                 $validated['items'][$i]['tax_rate'] = 0.00;
             }
-        }
-
-        if (!$isDraftAction && !$this->validator->isCurrentMonthInPakistan($validated['invoice_date'])) {
-            return back()->withInput()->withErrors([
-                'invoice_date' => 'FBR Business Rule: Invoices can only be dated for the current calendar month in Pakistan Standard Time.',
-            ]);
         }
 
         $validated['environment'] = $business->getEffectiveEnvironment();
@@ -1544,11 +1527,8 @@ class InvoiceController extends Controller
     {
         $errors = [];
 
-        if (!$this->validator->isCurrentMonthInPakistan($payload['invoice_date'] ?? '')) {
-            $pktNow = Carbon::now('Asia/Karachi');
-            $startOfMonth = $pktNow->copy()->startOfMonth()->format('d M Y');
-            $endOfMonth = $pktNow->copy()->endOfMonth()->format('d M Y');
-            $errors[] = "Invoices can only be dated for the current calendar month in Pakistan Standard Time ({$startOfMonth} – {$endOfMonth}).";
+        if (empty($payload['invoice_date'])) {
+            $errors[] = 'Invoice date is required.';
         }
 
         $cleanNtn = \App\Services\FbrValidationService::normalizeNtnCnic((string) ($payload['buyer_ntn_cnic'] ?? ''));
