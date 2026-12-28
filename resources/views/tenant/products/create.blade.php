@@ -3,7 +3,7 @@
 @section('title', 'Add Product')
 
 @section('content')
-<div class="mb-4 d-flex justify-content-between align-items-center">
+<div class="mb-4 d-flex flex-wrap justify-content-between align-items-center gap-2">
     <div>
         <h1 class="font-display fw-bold text-dark fs-3 mb-1">Add Product</h1>
         <div class="text-muted small">Configure items with standard PRAL PCT codes and unit of measurement</div>

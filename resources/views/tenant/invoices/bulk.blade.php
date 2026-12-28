@@ -69,7 +69,7 @@
             Upload an Excel (.xlsx) or CSV spreadsheet to review, validate with FBR ({{ $envLabel }}), and submit multiple invoices at once.
         </div>
     </div>
-    <div class="d-flex gap-2">
+    <div class="d-flex flex-wrap gap-2">
         <a href="{{ route('tenant.invoices.sample-template') }}" class="btn btn-outline-secondary btn-sm px-3 py-2 d-inline-flex align-items-center gap-2 rounded-3 bg-white fw-semibold">
             <i class="bi bi-download"></i>
             <span>Download Template (.xlsx)</span>

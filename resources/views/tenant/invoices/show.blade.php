@@ -3,9 +3,9 @@
 @section('title', 'Invoice ' . $invoice->invoice_number)
 
 @section('content')
-<div class="d-flex justify-content-between align-items-center mb-4">
+<div class="d-flex flex-wrap justify-content-between align-items-center gap-3 mb-4">
     <div>
-        <div class="d-flex align-items-center gap-2 mb-1">
+        <div class="d-flex flex-wrap align-items-center gap-2 mb-1">
             <h1 class="font-display fw-bold text-dark fs-3 mb-0">{{ $invoice->invoice_number }}</h1>
             @if ($invoice->status === 'accepted')
                 <span class="badge bg-success bg-opacity-10 text-success fs-6">Accepted by FBR</span>
@@ -26,7 +26,7 @@
         </div>
     </div>
 
-    <div class="d-flex gap-2">
+    <div class="d-flex flex-wrap gap-2">
         <a href="{{ route('tenant.invoices.index') }}" class="btn btn-ig-outline">
             <i class="bi bi-arrow-left me-1"></i> Back
         </a>

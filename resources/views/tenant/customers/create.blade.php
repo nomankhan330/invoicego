@@ -3,7 +3,7 @@
 @section('title', 'Add Customer')
 
 @section('content')
-<div class="mb-4 d-flex justify-content-between align-items-center">
+<div class="mb-4 d-flex flex-wrap justify-content-between align-items-center gap-2">
     <div>
         <h1 class="font-display fw-bold text-dark fs-3 mb-1">Add Customer</h1>
         <div class="text-muted small">Register a customer and verify registration type with FBR</div>

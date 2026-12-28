@@ -13,19 +13,25 @@
     <link href="https://cdn.jsdelivr.net/npm/bootstrap@5.3.3/dist/css/bootstrap.min.css" rel="stylesheet">
     <!-- Bootstrap Icons -->
     <link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/bootstrap-icons@1.11.3/font/bootstrap-icons.min.css">
-    <link rel="stylesheet" href="{{ asset('css/invoicego.css') }}?v=2">
+    <link rel="stylesheet" href="{{ asset('css/invoicego.css') }}?v=3">
     @stack('styles')
 </head>
 <body>
 
+    <!-- Mobile Sidebar Backdrop -->
+    <div class="tenant-sidebar-backdrop" id="tenantSidebarBackdrop"></div>
+
     <!-- Left Sidebar -->
-    <aside class="tenant-sidebar">
+    <aside class="tenant-sidebar" id="tenantSidebar">
         <div class="d-flex flex-column flex-grow-1">
             <!-- Brand Logo -->
-            <div class="d-flex align-items-center mb-3 px-1">
+            <div class="d-flex align-items-center justify-content-between gap-2 mb-3 px-1">
                 <a href="{{ route('tenant.dashboard') }}" class="d-inline-block text-decoration-none">
-                    <img src="{{ \App\Services\BrandLogoService::lightUrl() }}" alt="InvoiceGO" style="height: 42px; width: auto; max-width: 195px; object-fit: contain; display: block;">
+                    <img src="{{ \App\Services\BrandLogoService::lightUrl() }}" alt="InvoiceGO" style="height: 42px; width: auto; max-width: 185px; object-fit: contain; display: block;">
                 </a>
+                <button type="button" class="tenant-sidebar-close" id="tenantSidebarClose" aria-label="Close navigation menu">
+                    <i class="bi bi-x-lg"></i>
+                </button>
             </div>
 
             <!-- Business Switcher Card (Screenshot 4) -->
@@ -150,11 +156,19 @@
     <div class="tenant-main-content">
         <!-- Top Bar (Screenshot 4) -->
         <header class="tenant-topbar">
-            <div class="text-muted small">
-                Times shown in Pakistan Standard Time (Asia/Karachi)
+            <div class="d-flex align-items-center gap-2">
+                <button type="button" class="tenant-mobile-toggle" id="tenantSidebarToggle" aria-label="Open navigation menu" aria-controls="tenantSidebar" aria-expanded="false">
+                    <i class="bi bi-list fs-5"></i>
+                </button>
+                <div class="text-muted small d-none d-md-block">
+                    Times shown in Pakistan Standard Time (Asia/Karachi)
+                </div>
+                <div class="fw-semibold text-dark small d-md-none">
+                    {{ $activeBusiness->business_name ?? 'InvoiceGO' }}
+                </div>
             </div>
 
-            <div class="d-flex align-items-center gap-3">
+            <div class="d-flex align-items-center flex-wrap gap-2 gap-sm-3">
                 <!-- Notifications Bell -->
                 <button type="button" class="btn btn-link text-secondary position-relative p-1 text-decoration-none">
                     <i class="bi bi-bell fs-5"></i>
@@ -239,6 +253,46 @@
 
     <!-- Bootstrap 5 Bundle JS -->
     <script src="https://cdn.jsdelivr.net/npm/bootstrap@5.3.3/dist/js/bootstrap.bundle.min.js"></script>
+    <script>
+        (function () {
+            const sidebar = document.getElementById('tenantSidebar');
+            const backdrop = document.getElementById('tenantSidebarBackdrop');
+            const toggleBtn = document.getElementById('tenantSidebarToggle');
+            const closeBtn = document.getElementById('tenantSidebarClose');
+
+            if (!sidebar || !backdrop || !toggleBtn) return;
+
+            function openSidebar() {
+                sidebar.classList.add('is-open');
+                backdrop.classList.add('is-open');
+                toggleBtn.setAttribute('aria-expanded', 'true');
+                document.body.style.overflow = 'hidden';
+            }
+
+            function closeSidebar() {
+                sidebar.classList.remove('is-open');
+                backdrop.classList.remove('is-open');
+                toggleBtn.setAttribute('aria-expanded', 'false');
+                document.body.style.overflow = '';
+            }
+
+            toggleBtn.addEventListener('click', openSidebar);
+            backdrop.addEventListener('click', closeSidebar);
+            if (closeBtn) closeBtn.addEventListener('click', closeSidebar);
+
+            document.addEventListener('keydown', function (e) {
+                if (e.key === 'Escape' && sidebar.classList.contains('is-open')) {
+                    closeSidebar();
+                }
+            });
+
+            sidebar.querySelectorAll('.tenant-nav-item').forEach(function (link) {
+                link.addEventListener('click', function () {
+                    if (window.innerWidth < 992) closeSidebar();
+                });
+            });
+        })();
+    </script>
     @stack('scripts')
 </body>
 </html>

@@ -164,7 +164,7 @@
         <div class="col-lg-6">
             <div class="fbr-card shadow-sm {{ !$isProductionActive ? 'fbr-card-active-sandbox' : '' }}">
                 <div>
-                    <div class="d-flex justify-content-between align-items-center mb-4">
+                    <div class="d-flex flex-wrap justify-content-between align-items-center gap-2 mb-4">
                         <div class="fbr-card-title">
                             <span class="text-warning" style="font-size: 16px;">&bull;</span>
                             <span class="text-uppercase fw-bold font-monospace" style="letter-spacing: 0.05em; font-size: 12px; color: #D97706;">SANDBOX</span>
@@ -264,7 +264,7 @@
         <div class="col-lg-6">
             <div class="fbr-card shadow-sm {{ $isProductionActive ? 'fbr-card-active-production' : '' }}">
                 <div>
-                    <div class="d-flex justify-content-between align-items-center mb-4">
+                    <div class="d-flex flex-wrap justify-content-between align-items-center gap-2 mb-4">
                         <div class="fbr-card-title">
                             <span class="text-success" style="font-size: 16px;">&bull;</span>
                             <span class="text-uppercase fw-bold font-monospace" style="letter-spacing: 0.05em; font-size: 12px; color: #16A34A;">PRODUCTION</span>

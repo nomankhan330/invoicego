@@ -3,7 +3,7 @@
 @section('title', 'HS / PCT Codes')
 
 @section('content')
-<div class="d-flex justify-content-between align-items-center mb-4">
+<div class="d-flex flex-wrap justify-content-between align-items-center gap-2 mb-4">
     <div>
         <h1 class="font-display fw-bold text-dark fs-3 mb-1">HS / PCT Codes</h1>
         <div class="text-muted small">

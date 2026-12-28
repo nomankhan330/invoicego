@@ -153,12 +153,37 @@
         border-bottom-left-radius: 0.75rem;
         border-bottom-right-radius: 0.75rem;
     }
+    @media (max-width: 767.98px) {
+        .action-bar-sticky {
+            flex-wrap: wrap;
+            justify-content: stretch;
+            padding: 0.75rem 1rem;
+            margin-left: -0.9rem;
+            margin-right: -0.9rem;
+            margin-bottom: -0.9rem;
+            gap: 0.5rem;
+        }
+        .action-bar-sticky > .btn,
+        .action-bar-sticky > a.btn,
+        .action-bar-sticky > button {
+            flex: 1 1 calc(50% - 0.25rem);
+            justify-content: center;
+            text-align: center;
+            white-space: nowrap;
+            font-size: 0.82rem;
+            padding-left: 0.6rem;
+            padding-right: 0.6rem;
+        }
+        .card-section {
+            padding: 1rem;
+        }
+    }
 </style>
 @endpush
 
 @section('content')
 <div class="container-fluid px-0">
-    <div class="d-flex justify-content-between align-items-start mb-3">
+    <div class="d-flex flex-wrap justify-content-between align-items-start gap-2 mb-3">
         <div>
             <h1 class="fw-bold text-dark fs-3 mb-1 font-display text-uppercase" style="letter-spacing: 0.04em;">SALE INVOICES</h1>
             <div class="text-secondary small">Seller details come from your business profile. Fields marked <span class="text-danger">*</span> are required.</div>

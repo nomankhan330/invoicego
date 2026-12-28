@@ -127,12 +127,12 @@
 
 @section('content')
 <div class="container-fluid px-0">
-    <div class="d-flex justify-content-between align-items-center mb-3">
+    <div class="d-flex flex-wrap justify-content-between align-items-center gap-2 mb-3">
         <div>
             <h1 class="fw-bold fs-4 mb-1 text-dark" style="letter-spacing: -0.01em;">FBR Sandbox Test Scenarios (SN001 – SN028)</h1>
             <div class="text-secondary small">Official PRAL Digital Invoicing API v1.12 compliance testing &middot; Form &amp; editable JSON payload runners</div>
         </div>
-        <div class="d-flex align-items-center gap-2">
+        <div class="d-flex flex-wrap align-items-center gap-2">
             @php
                 $passedCount = $progress->filter(fn ($p) => ($p->pivot->status ?? '') === 'passed')->count();
             @endphp
@@ -190,7 +190,7 @@
         <div class="col-lg-9 col-md-8">
             <!-- Request Card -->
             <div class="scenario-card shadow-sm mb-3">
-                <div class="d-flex justify-content-between align-items-start mb-3">
+                <div class="d-flex flex-wrap justify-content-between align-items-start gap-2 mb-3">
                     <div>
                         <h5 class="fw-bold text-dark mb-0 fs-5" id="requestHeaderTitle">Request &middot; <span id="activeScenarioCode">SN001</span></h5>
                         <div class="text-muted small mt-1" id="activeScenarioTitle">{{ $scenarios->first()->title ?? '' }}</div>
@@ -398,7 +398,7 @@
             <!-- Live FBR Gateway Response & Errors Card -->
             <div class="scenario-card shadow-sm mb-3 d-none" id="fbrResponseCard">
                 <div class="d-flex flex-wrap justify-content-between align-items-center gap-2 mb-3">
-                    <div class="d-flex align-items-center gap-2">
+                    <div class="d-flex flex-wrap align-items-center gap-2">
                         <h6 class="fw-bold text-dark mb-0" id="fbrResponseTitle">FBR Gateway Response</h6>
                         <span class="badge bg-light text-dark border font-monospace" id="fbrResponseHttpBadge">HTTP 200</span>
                         <span class="badge" id="fbrResponseStatusBadge">VALID</span>

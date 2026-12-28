@@ -864,6 +864,16 @@
             .workspace-layout { flex-direction: column; }
             .workspace-sidebar { width: 100%; border-right: none; border-bottom: 1px solid #EBF1FA; }
         }
+        @media (max-width: 575.98px) {
+            body { overflow-x: hidden; }
+            .site-navbar { height: auto; padding: 12px 0; }
+            .site-navbar .container { gap: 8px; }
+            .site-logo img { height: 32px !important; max-width: 145px !important; }
+            .hero-h1 { font-size: 30px; line-height: 1.18; }
+            .cta-heading { font-size: 26px; line-height: 1.2; }
+            .site-navbar .btn-nav-login { padding: 7px 11px; font-size: 13px; white-space: nowrap; }
+            .site-navbar .btn-primary-blue { padding: 8px 13px; font-size: 13px; white-space: nowrap; }
+        }
     </style>
 </head>
 <body>
